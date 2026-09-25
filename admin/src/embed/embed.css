@@ -82,7 +82,8 @@
 
 /* Text alternative: read by screen readers, not shown. Themes usually ship
    .screen-reader-text too; this keeps the figure right where they do not. */
-.vpress-figure__alt.screen-reader-text {
+.vpress-figure__alt.screen-reader-text,
+.vpress-story__figure-desc.screen-reader-text {
   position: absolute !important;
   width: 1px;
   height: 1px;
@@ -185,4 +186,130 @@
 .vpress-chart-page__footer a {
   color: inherit;
   text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------------------
+   Vpress story (blocks/story) — one chart that stays put while the reader
+   scrolls through steps. The layout is CSS only, so the page still reads with
+   scripting off: the figure is simply in its place at the top of the section
+   and every step's prose follows, in document order.
+
+   The figure is FIRST in the DOM and first in the flow, so reading order, tab
+   order and visual order are the same one. The approved prototype puts the
+   prose on the left; it also has no keyboard order to contradict.
+
+   It lays itself out by the room it HAS, not by the size of the window, and
+   that distinction is the whole reason this is a container query. A Vpress
+   chart re-lays out at its MEASURED width rather than scaling a viewBox, and
+   its axis margins are a fraction of that width — so a column much under
+   28rem clips its own axis labels and legend. Measured in the default theme
+   (46rem of content) a viewport-driven split gave the chart 378px and cut
+   "2,200,000" down to "0,000", on a 1600px screen that every media query
+   would have called wide.
+   --------------------------------------------------------------------------- */
+.vpress-story {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3.5rem;
+  /* Not stretch: the sticky column has to be shorter than the row it travels
+     in, and the row is as tall as the prose. */
+  align-items: flex-start;
+  margin: 1.5em 0;
+}
+
+/* 28rem + 20rem + the 3.5rem gap = 51.5rem, so the two columns wrap at
+   exactly the width the container query below switches on. */
+.vpress-story__figure {
+  flex: 1 1 28rem;
+  min-width: 0;
+}
+
+.vpress-story__steps {
+  flex: 1 1 20rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.vpress-story__figure .vpress-figure {
+  margin: 0;
+}
+
+/* The active step's heading, above the chart: the visible kicker and the
+   polite live region are the same element. */
+.vpress-story__now {
+  margin: 0 0 0.5em;
+  font-size: 0.8125em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  min-height: 1.2em;
+}
+
+.vpress-story__now:empty {
+  margin-bottom: 0;
+}
+
+/* Wide enough for a chart beside the prose: the figure stays put, and the
+   steps get the tall gaps that give each of them its turn in the middle of
+   the viewport. Narrower than this the story is one column — chart, then
+   narrative — which is the same thing the markup already says. */
+@container (min-width: 51.5rem) {
+  .vpress-story__figure {
+    position: sticky;
+    top: 6rem;
+  }
+
+  .vpress-story__steps {
+    gap: 46vh;
+    padding-block: 10vh 24vh;
+  }
+}
+
+.vpress-story__step {
+  border-left: 2px solid rgba(127, 127, 127, 0.35);
+  padding-left: 1.25em;
+  opacity: 0.45;
+  transition: opacity 0.3s ease, border-color 0.3s ease;
+}
+
+.vpress-story__step.is-active {
+  opacity: 1;
+  border-left-color: currentColor;
+}
+
+.vpress-story__heading {
+  margin: 0 0 0.35em;
+  font-size: 1.25em;
+  line-height: 1.2;
+}
+
+.vpress-story__text {
+  margin: 0;
+}
+
+.vpress-story__text > :first-child {
+  margin-top: 0;
+}
+
+.vpress-story__text > :last-child {
+  margin-bottom: 0;
+}
+
+/* Until the controller has wired this story — which with scripting off is
+   forever — NO step is the active one, so none of them may be dimmed. The
+   attribute is set by admin/src/story.js in the same task as the first
+   activation, so there is no flash of half-lit prose either. This is the
+   rule that keeps "every step's prose is present" from quietly becoming
+   "present at 45% opacity". */
+.vpress-story:not([data-vpress-story-ready]) .vpress-story__step {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vpress-story__step {
+    transition: none;
+  }
 }
