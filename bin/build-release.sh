@@ -49,6 +49,11 @@ rsync -a --delete \
 	--exclude='/admin/test-results' \
 	--exclude='/admin/index.html' \
 	--exclude='/admin/vite.config.js' \
+	--exclude='/admin/vite' \
+	--exclude='/admin/playwright.config.js' \
+	--exclude='/admin/public' \
+	--exclude='/admin/cors.json' \
+	--exclude='/phpcs.xml.dist' \
 	--exclude='/admin/package.json' \
 	--exclude='/admin/yarn.lock' \
 	--exclude='/admin/eslint.config.*' \
@@ -86,7 +91,8 @@ done
 # trace: 'retain-on-failure' a trace archive carries the logged-in admin
 # session cookie. rsync copies the working tree, not git, so .gitignore does
 # not keep them out of the zip — only these excludes do.
-for forbidden in 'admin/src' 'node_modules' 'tests' 'playwright-report' 'test-results'; do
+for forbidden in 'admin/src' 'node_modules' 'tests' 'playwright-report' 'test-results' \
+	'admin/vite' 'admin/public' 'playwright.config.js' 'phpcs.xml.dist' 'cors.json'; do
 	if grep -qE "(^|/)${forbidden}(/|$)" <<<"$LISTING"; then
 		echo "build-release: FORBIDDEN path in zip: $forbidden" >&2
 		grep -E "(^|/)${forbidden}(/|$)" <<<"$LISTING" | head -n 5 >&2
