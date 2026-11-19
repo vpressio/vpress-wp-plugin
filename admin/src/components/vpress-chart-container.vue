@@ -45,8 +45,6 @@ import {
   select,
   max,
   min,
-  mean,
-  sum,
   selectAll,
   curveLinear,
   format,
@@ -1362,129 +1360,6 @@ export default {
             }
           });
         return parsedData;
-      } else {
-        return data;
-      }
-    },
-    parseData(data) {
-      const vm = this;
-      if (!includes(['scatter'], vm.chartConfig.chart)) {
-        let collapsedData = nest()
-          .key(d => `${d[vm.ordinalAxis.slug]}_${d[vm.chartConfig.groupBy.slug]}`)
-          .rollup(leaves => {
-            let obj = {};
-            /**
-             * parse data like:
-             * { x: 'yes', y: 'men', total: 3 }
-             * { x: 'yes', y: 'women', total: 7 }
-             */
-            obj[vm.ordinalAxis.slug] = leaves[0][vm.ordinalAxis.slug];
-            obj[vm.chartConfig.groupBy.slug] = leaves[0][vm.chartConfig.groupBy.slug];
-            if (vm.chartConfig.collapseBy.slug === 'total_count') {
-              obj['total_count'] = leaves.length;
-              vm.chartConfig.collapseBy = { title: vm.chartConfig.collapseBy.title, type: 'linear', slug: 'total_count' };
-            } else {
-              switch (vm.chartConfig.collapseBy.func) {
-                case 'min':
-                  obj[vm.chartConfig.collapseBy.slug] = min(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-                case 'max':
-                  obj[vm.chartConfig.collapseBy.slug] = max(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-                case 'mean':
-                  obj[vm.chartConfig.collapseBy.slug] = mean(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-                default:
-                  obj[vm.chartConfig.collapseBy.slug] = sum(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-              }
-            }
-            return obj;
-          })
-          .entries(data)
-          .map(obj => obj.value)
-          .sort((a, b) => {
-            if (vm.chartConfig.orderBy !== '' && vm.chartConfig.orderBy.order === 'asc') {
-              if (a[vm.chartConfig.orderBy.slug] < b[vm.chartConfig.orderBy.slug]) {
-                return -1;
-              } else {
-                return 1;
-              }
-            } else {
-              //desc
-              if (a[vm.chartConfig.orderBy.slug] < b[vm.chartConfig.orderBy.slug]) {
-                return 1;
-              } else {
-                return -1;
-              }
-            }
-          });
-        if (vm.chartConfig.chart !== 'heatmap' && vm.chartConfig.groupBy.slug !== '') {
-          collapsedData = nest()
-            .key(d => d[vm.ordinalAxis.slug])
-            .rollup(leaves => {
-              let obj = {};
-              /**
-               * parse data like:
-               * { x: 'yes', y: 'men', total: 3 }
-               * { x: 'yes', y: 'women', total: 7 }
-               */
-              obj[vm.ordinalAxis.slug] = leaves[0][vm.ordinalAxis.slug];
-              switch (vm.chartConfig.collapseBy.func) {
-                case 'min':
-                  obj[vm.chartConfig.collapseBy.slug] = min(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-                case 'max':
-                  obj[vm.chartConfig.collapseBy.slug] = max(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-                case 'mean':
-                  obj[vm.chartConfig.collapseBy.slug] = mean(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-                default:
-                  obj[vm.chartConfig.collapseBy.slug] = sum(
-                    leaves,
-                    d => d[vm.chartConfig.collapseBy.slug]
-                  );
-                  break;
-              }
-              if (vm.chartConfig.chart !== 'heatmap') {
-                /**
-                 * parse data like:
-                 * { x: 'yes', men: 3, women: 7 }
-                 */
-                leaves.forEach(leaf => {
-                  // Group by properties
-                  const prop = leaf[vm.chartConfig.groupBy.slug];
-                  const value = leaf[vm.chartConfig.collapseBy.slug];
-                  obj[prop] = value;
-                });
-              }
-              return obj;
-            })
-            .values(collapsedData);
-        }
-        return collapsedData;
       } else {
         return data;
       }
