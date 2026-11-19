@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@dboxjs/core": "^0.1.5",
-    "@mdi/font": "^5.5.55",
+    "@mdi/font": "^7.4.47",
     "@vue/devtools-api": "^8.2.1",
     "axios": "^1.21.1",
     "d3": "^5.16.0",
