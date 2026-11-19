@@ -174,7 +174,7 @@ package:
 # WordPress login; they win over any credentials file.
 e2e:
   stage: e2e
-  image: mcr.microsoft.com/playwright:v1.63.0-jammy
+  image: mcr.microsoft.com/playwright:v1.65.1-jammy
   rules:
     - if: $E2E_BASE_URL
   before_script:
