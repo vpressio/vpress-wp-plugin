@@ -2002,10 +2002,10 @@ lodash@^4.17.15, lodash@^4.17.20:
   resolved "https://registry.yarnpkg.com/lodash/-/lodash-4.18.1.tgz#ff2b66c1f6326d59513de2407bf881439812771c"
   integrity sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q==
 
-logrocket@^1.0.11:
-  version "1.3.0"
-  resolved "https://registry.yarnpkg.com/logrocket/-/logrocket-1.3.0.tgz#d21dba32a09bb7bc8309943a4692e22580614ad1"
-  integrity sha512-iP3l9hgBJxTkATZKJs93+uUJBvfg6QkV3+wNk9YB/wkJweXfsH9cNyYRx1PxI4BXvgX/CGR0qwbP7Vvo8STtgg==
+logrocket@^12.4.0:
+  version "12.4.0"
+  resolved "https://registry.yarnpkg.com/logrocket/-/logrocket-12.4.0.tgz#f3b9c3dd807986a35fc0f1afb8e34a2f7fedb94a"
+  integrity sha512-bLfsBzlpeQ+pKb9z79SbCdiIYt4hwgmsynF5AAOcRee63UZzKUMYUezie4NryISuqn9S1Qc21bYeeO5G2Cn6ug==
 
 lru-cache@^11.0.0, lru-cache@^11.5.3:
   version "11.5.3"
