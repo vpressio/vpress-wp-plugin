@@ -209,7 +209,7 @@ class Vpress_Admin {
 			$this->plugin_name . '_leaflet',
 			plugins_url( 'assets/vendor/leaflet/leaflet.css', VPRESS_PLUGIN_FILE ),
 			array(),
-			'1.6.0'
+			'1.9.4'
 		);
 		wp_enqueue_style(
 			$this->plugin_name . '_roboto-font',
