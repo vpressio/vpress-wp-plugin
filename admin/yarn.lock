@@ -2626,10 +2626,10 @@ vue-eslint-parser@^10.4.2:
     esquery "^1.6.0"
     semver "^7.6.3"
 
-vue-filepond@^7.0.4:
-  version "7.0.4"
-  resolved "https://registry.yarnpkg.com/vue-filepond/-/vue-filepond-7.0.4.tgz#6a01c092c38aaf1cfe7baa7cb43a0ed9e0441f00"
-  integrity sha512-HvWlCG8qjvyykrpPTDjJ+JqsHTXt5/0zWMX9vu7kU3JXCUODPUkGi9prZcauOnIZ4MqyeSZ9M0sDVwdMATyt1g==
+vue-filepond@^8.0.0:
+  version "8.0.0"
+  resolved "https://registry.yarnpkg.com/vue-filepond/-/vue-filepond-8.0.0.tgz#8f63f2f372726d7655372171eb6af370ecb180c6"
+  integrity sha512-FluypMbKJIcOfDi9gT34RQm7MkLDxnPbHQ4VrzNydAUTI1aMYVb1GhJGJjsz/iEtqAfR4V61BCN1TtWuXmTLsg==
 
 vue-router@^5.5.1:
   version "5.5.1"

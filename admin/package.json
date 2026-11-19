@@ -32,7 +32,7 @@
     "pinia": "^4.1.0",
     "topojson": "3.0.2",
     "vue": "^3.5.45",
-    "vue-filepond": "^7.0.4",
+    "vue-filepond": "^8.0.0",
     "vue-router": "^5.5.1",
     "vuetify": "^3.13.8"
   },
