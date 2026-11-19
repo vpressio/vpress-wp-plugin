@@ -111,7 +111,7 @@ export default defineConfig(({ mode }) => ({
           if (pkg === 'leaflet') return 'chunk-leaflet';
           if (
             pkg === 'd3' || pkg.startsWith('d3-') || pkg.startsWith('@dboxjs/') ||
-            pkg === 'dboxjs' || pkg === 'topojson' || pkg.startsWith('topojson-') ||
+            pkg === 'topojson' || pkg.startsWith('topojson-') ||
             // lodash is a hard dependency of @dboxjs/core and the chart container.
             pkg === 'lodash'
           ) return 'chunk-viz';
