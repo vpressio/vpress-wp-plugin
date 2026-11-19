@@ -7,6 +7,11 @@ const SVG = 'http://www.w3.org/2000/svg';
 /**
  * A small dbox-like chart: three bars whose d3 hover handlers toggle a stub
  * tooltip, plus axis ticks and a legend that also have hover handlers.
+ *
+ * dbox draws with its own d3 4, whose handlers get (datum, index, nodes).
+ * This fixture uses the app's d3 7, whose handlers get (event, datum). Either
+ * way the handler reads the datum d3 bound to the mark, which is all
+ * enhanceMarks relies on when it replays a real mouseover.
  */
 function drawChart(tip) {
   document.body.innerHTML = '<div id="host"></div>';
@@ -37,7 +42,7 @@ function drawChart(tip) {
     .enter()
     .append('rect')
     .attr('class', 'bar')
-    .on('mouseover', (d) => tip.show(d))
+    .on('mouseover', (event, d) => tip.show(d))
     .on('mouseout', () => tip.hide());
   return svg.node();
 }

@@ -9,7 +9,7 @@ const SHAPES = 'rect, circle, ellipse, path, polygon';
 // Chrome that has hover handlers too (axis tick tips, legend tips) but is not data.
 const NOT_DATA = '.axis, .legend, .legendBox, .grid, .gridline, .dbox-label';
 
-/** True when d3 (v4/v5) attached a mouseover listener to the element. */
+/** True when d3 attached a mouseover listener (v4 to v7 all keep them in el.__on). */
 function hasHoverTip(el) {
   return Array.isArray(el.__on) && el.__on.some((listener) => listener.type === 'mouseover');
 }

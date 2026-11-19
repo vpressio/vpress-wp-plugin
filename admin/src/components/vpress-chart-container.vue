@@ -40,6 +40,7 @@ import {
   ANIMATED_CLASS as STORY_ANIMATED_CLASS
 } from '../charts/story.js';
 import { ensureGraphicContrast, textColorFor } from '../a11y/contrast.js';
+import { rollupValues } from '../utils/rollupValues.js';
 import {
   timeFormatLocale,
   select,
@@ -47,8 +48,7 @@ import {
   min,
   selectAll,
   curveLinear,
-  format,
-  nest
+  format
 } from 'd3';
 import {
   chart,
@@ -1004,7 +1004,8 @@ export default {
           .append('label')
           .style('color', '#333')
           .style('font-size', '12px')
-          .on('click', function(d) {
+          // d3 v6+ passes the event first and the datum second.
+          .on('click', function(event, d) {
             // d.active = !d.active;
             if (vm.legendOptions.filter(o => o.active).length > 1 || !d.active) {
               vm.legendOptions[vm.legendOptions.indexOf(d)].active = !vm.legendOptions[
@@ -1323,9 +1324,9 @@ export default {
     parseApiData(data) {
       const vm = this;
       if (!includes([ 'scatter','heatmap', 'map'], vm.chartConfig.chart)) {
-        const parsedData = nest()
-          .key(d => d[vm.ordinalAxis.slug])
-          .rollup(leaves => {
+        const parsedData = rollupValues(
+          data,
+          leaves => {
             let obj = {};
             obj[vm.ordinalAxis.slug] = leaves[0][vm.ordinalAxis.slug];
             obj[vm.chartConfig.collapseBy.slug] = +leaves[0][vm.chartConfig.collapseBy.slug];
@@ -1340,25 +1341,24 @@ export default {
               });
             }
             return obj;
-          })
-          .entries(data)
-          .map(obj => obj.value)
-          .sort((a, b) => {
-            if (vm.chartConfig.orderBy !== '' && vm.chartConfig.orderBy.order === 'asc') {
-              if (a[vm.chartConfig.orderBy.slug] < b[vm.chartConfig.orderBy.slug]) {
-                return -1;
-              } else {
-                return 1;
-              }
+          },
+          d => d[vm.ordinalAxis.slug]
+        ).sort((a, b) => {
+          if (vm.chartConfig.orderBy !== '' && vm.chartConfig.orderBy.order === 'asc') {
+            if (a[vm.chartConfig.orderBy.slug] < b[vm.chartConfig.orderBy.slug]) {
+              return -1;
             } else {
-              //desc
-              if (a[vm.chartConfig.orderBy.slug] < b[vm.chartConfig.orderBy.slug]) {
-                return 1;
-              } else {
-                return -1;
-              }
+              return 1;
             }
-          });
+          } else {
+            //desc
+            if (a[vm.chartConfig.orderBy.slug] < b[vm.chartConfig.orderBy.slug]) {
+              return 1;
+            } else {
+              return -1;
+            }
+          }
+        });
         return parsedData;
       } else {
         return data;
