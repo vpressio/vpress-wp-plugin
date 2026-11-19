@@ -20,6 +20,10 @@ const packageOf = (id) => {
   const match = id.match(/.*[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/);
   return match ? match[1].replace('\\', '/') : null;
 };
+const isPkg = (id, predicate) => {
+  const pkg = packageOf(id);
+  return pkg !== null && predicate(pkg);
+};
 
 export default defineConfig(({ mode }) => ({
   // Relative base: the bundle resolves its fonts/images from its own URL, so
@@ -30,6 +34,13 @@ export default defineConfig(({ mode }) => ({
   base: mode === 'production' ? './' : '/',
   plugins: [vue(), cssPerEntry(), assertEntryCss()],
   resolve: {
+    // filepond, vue-filepond and filepond-plugin-file-validate-type point
+    // "browser" at UMD builds and "module" at ESM ones. Vite 7 preferred
+    // "module" when "browser" was not ESM; Vite 8 takes "browser" as is, and
+    // vue-filepond's UMD then require()s vue's CommonJS build, bundling a
+    // second Vue (with its compiler) beside the ESM runtime. "module" first
+    // restores the Vite 7 resolution; "browser" stays for object mappings.
+    mainFields: ['module', 'jsnext:main', 'jsnext', 'browser'],
     alias: [
       { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
       // @dboxjs/core's package.json "module" points to a dist/dbox.mjs that
@@ -78,10 +89,7 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     sourcemap: false,
     cssCodeSplit: true,
-    commonjsOptions: {
-      include: [/node_modules/, /leaflet-bridge\.cjs$/]
-    },
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         // Name the entries so the bundles land at js/app.js and js/embed.js
         // (WP enqueue contract).
@@ -100,26 +108,55 @@ export default defineConfig(({ mode }) => ({
         },
         // Split so the public embed (js/embed.js) never downloads admin-only
         // code: Vuetify/MDI, pinia/vue-router, LogRocket, filepond, axios…
-        manualChunks(id) {
-          // Rollup's shared CommonJS interop helpers would otherwise be absorbed
-          // into chunk-vendors, dragging it into every chunk that wraps CJS.
-          // chunk-vue is loaded by both entries anyway.
-          if (id === '\0commonjsHelpers.js') return 'chunk-vue';
-          const pkg = packageOf(id);
-          if (!pkg) return undefined;
-          if (pkg === 'vuetify' || pkg.startsWith('@mdi/')) return 'chunk-vuetify';
-          if (pkg === 'leaflet') return 'chunk-leaflet';
-          if (
-            pkg === 'd3' || pkg.startsWith('d3-') || pkg.startsWith('@dboxjs/') ||
-            pkg === 'topojson' || pkg.startsWith('topojson-') ||
-            // lodash is a hard dependency of @dboxjs/core and the chart container.
-            pkg === 'lodash'
-          ) return 'chunk-viz';
-          if (pkg === 'vue' || pkg.startsWith('@vue/')) return 'chunk-vue';
-          // pinia/vue-router are admin-only: kept out of chunk-vue so the
-          // embed's Vue chunk does not carry them.
-          if (pkg === 'pinia' || pkg === 'vue-router') return 'chunk-vue-app';
-          return 'chunk-vendors';
+        //
+        // Rolldown (Vite 8) pulls each group's dependencies into the group by
+        // default, so without priorities Vue followed vuetify/filepond into
+        // chunk-vendors and the embed then imported all of it. A higher
+        // priority wins a module and removes it from every lower group: Vue
+        // first, chunk-vendors (the admin-only catch-all) last.
+        codeSplitting: {
+          groups: [
+            {
+              // Rolldown keeps its own CommonJS interop helpers in
+              // js/rolldown-runtime.js (under 1 kB), which the chunks import
+              // like any other: the job Rollup's \0commonjsHelpers.js rule did.
+              name: 'chunk-vue',
+              test: (id) => isPkg(id, (pkg) => pkg === 'vue' || pkg.startsWith('@vue/')),
+              priority: 60
+            },
+            {
+              // pinia/vue-router are admin-only: kept out of chunk-vue so the
+              // embed's Vue chunk does not carry them.
+              name: 'chunk-vue-app',
+              test: (id) => isPkg(id, (pkg) => pkg === 'pinia' || pkg === 'vue-router'),
+              priority: 50
+            },
+            {
+              name: 'chunk-vuetify',
+              test: (id) => isPkg(id, (pkg) => pkg === 'vuetify' || pkg.startsWith('@mdi/')),
+              priority: 40
+            },
+            {
+              name: 'chunk-leaflet',
+              test: (id) => isPkg(id, (pkg) => pkg === 'leaflet'),
+              priority: 30
+            },
+            {
+              name: 'chunk-viz',
+              test: (id) => isPkg(id, (pkg) =>
+                pkg === 'd3' || pkg.startsWith('d3-') || pkg.startsWith('@dboxjs/') ||
+                pkg === 'topojson' || pkg.startsWith('topojson-') ||
+                // lodash is a hard dependency of @dboxjs/core and the chart container.
+                pkg === 'lodash'
+              ),
+              priority: 20
+            },
+            {
+              name: 'chunk-vendors',
+              test: (id) => packageOf(id) !== null,
+              priority: 10
+            }
+          ]
         }
       }
     }
