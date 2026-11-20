@@ -259,12 +259,16 @@ class FakeWpdb {
 		}
 		$query = str_replace( array( "'%s'", '"%s"' ), '%s', $query );
 		return preg_replace_callback(
-			'/%%|%[sdf]/',
+			'/%%|%[sdfi]/',
 			function ( $m ) use ( &$args ) {
 				if ( '%%' === $m[0] ) {
 					return '%';
 				}
 				$value = array_shift( $args );
+				if ( '%i' === $m[0] ) {
+					// wpdb::_escape_identifier_value(): backticks doubled, then quoted.
+					return '`' . str_replace( '`', '``', (string) $value ) . '`';
+				}
 				if ( '%d' === $m[0] ) {
 					return (string) intval( $value );
 				}

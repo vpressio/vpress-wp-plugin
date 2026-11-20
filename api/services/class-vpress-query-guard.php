@@ -106,7 +106,7 @@ function vpress_guard_columns( string $table ): array {
 		return array();
 	}
 	if ( ! isset( $cache[ $table ] ) ) {
-		$cache[ $table ] = array_map( 'strval', (array) $wpdb->get_col( "SHOW COLUMNS FROM `$table`" ) );
+		$cache[ $table ] = array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) ) );
 	}
 	return $cache[ $table ];
 }

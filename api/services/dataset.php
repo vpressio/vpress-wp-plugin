@@ -53,9 +53,11 @@ function vpress_get_dataset_data( $request ) {
 
 	$page     = max( 1, (int) $request->get_param( 'page' ) );
 	$per_page = min( 500, max( 1, (int) $request->get_param( 'perPage' ) ) );
-	$query    = $wpdb->prepare( "SELECT * FROM $table LIMIT %d, %d", ( $page - 1 ) * $per_page, $per_page );
-	$data     = $wpdb->get_results( $query );
-	$total    = $wpdb->get_var( "SELECT COUNT(*) AS total FROM $table" );
+	// The guard returned the registry-checked table quoted; %i quotes it again.
+	$table    = vpress_guard_unquote( $table );
+	$data     = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i LIMIT %d, %d', $table, ( $page - 1 ) * $per_page, $per_page ) );
+	$query    = $wpdb->last_query;
+	$total    = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) AS total FROM %i', $table ) );
 
 	if ( $wpdb->last_error ) {
 		return vpress_db_error( $wpdb->last_error );
@@ -112,17 +114,21 @@ function vpress_insert_rows( $table_name, $columns, $rows ) {
   if ( empty( $columns ) || empty( $rows ) ) {
     return 0;
   }
-  $cols_sql = '`' . implode( '`, `', $columns ) . '`';
-  $row_placeholders = '(' . implode( ', ', array_fill( 0, count( $columns ), '%s' ) ) . ')';
-  $all_placeholders = implode( ', ', array_fill( 0, count( $rows ), $row_placeholders ) );
   $values = array();
   foreach ( $rows as $row ) {
     foreach ( $row as $value ) {
       $values[] = (string) $value;
     }
   }
-  $sql = $wpdb->prepare( "INSERT INTO `$table_name` ($cols_sql) VALUES $all_placeholders", $values );
-  $result = $wpdb->query( $sql );
+  // The table and every column are bound as %i identifiers and every cell as
+  // %s: the statement itself is nothing but placeholders.
+  $result = $wpdb->query(
+    $wpdb->prepare(
+      'INSERT INTO %i (' . implode( ', ', array_fill( 0, count( $columns ), '%i' ) ) . ') VALUES '
+        . implode( ', ', array_fill( 0, count( $rows ), '(' . implode( ', ', array_fill( 0, count( $columns ), '%s' ) ) . ')' ) ),
+      array_merge( array( $table_name ), array_values( $columns ), $values )
+    )
+  );
   return $result === false ? 0 : $result;
 }
 
@@ -269,9 +275,8 @@ function vpress_get_dataset( $request ) {
   try {
     global $wpdb;
     $id = (int)$request->get_param('id');
-    $table_name = $wpdb->prefix.'vpresscore_datasets';
 
-    $data = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $table_name WHERE id = %d", $id ) );
+    $data = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}vpresscore_datasets WHERE id = %d", $id ) );
     if ($wpdb->last_error) {
       throw new Exception($wpdb->last_error);
     }
@@ -296,13 +301,23 @@ function vpress_list_datasets( $request ) {
     $per_page = (int)$request->get_param('perPage');
     $q = strtolower((string)$request->get_param('q'));
     $start_at = $per_page * ($page - 1);
-    $table_name = $wpdb->prefix.'vpresscore_datasets';
-  
-    $query_total = "SELECT COUNT(*) AS total FROM $table_name as d";
-    $query = 
+
+    // Both filters are bound as values, so the statements are fixed text.
+    // $see_all: 1 lifts the public-only filter (edit_posts), 0 keeps it.
+    // $like: '' when there is no search term, which disables the search.
+    $see_all = current_user_can( 'edit_posts' ) ? 1 : 0;
+    $like    = $q ? '%' . $wpdb->esc_like( $q ) . '%' : '';
+
+    $total = $wpdb->get_var( $wpdb->prepare(
+      "SELECT COUNT(*) AS total FROM {$wpdb->prefix}vpresscore_datasets as d"
+        . " WHERE (%d = 1 OR d.permissions = 'public')"
+        . " AND (%s = '' OR lower(d.slug) LIKE %s OR lower(d.name) LIKE %s OR lower(d.description) LIKE %s OR lower(d.tag) LIKE %s)",
+      array( $see_all, $like, $like, $like, $like, $like )
+    ) );
+    $data = $wpdb->get_results( $wpdb->prepare(
     "SELECT
       d.*,
-      CASE 
+      CASE
         WHEN (DATA_LENGTH + INDEX_LENGTH) >= 1048576
           THEN  CONCAT(TRUNCATE((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024, 1),' ' , 'MB')
         WHEN (DATA_LENGTH + INDEX_LENGTH) < 1048576 AND (DATA_LENGTH + INDEX_LENGTH) >= 1024
@@ -311,29 +326,14 @@ function vpress_list_datasets( $request ) {
           THEN CONCAT((DATA_LENGTH + INDEX_LENGTH),' ' , 'Bytes')
       END AS size,
       TABLE_ROWS AS `rows`
-    FROM $table_name as d
+    FROM {$wpdb->prefix}vpresscore_datasets as d
     LEFT JOIN information_schema.tables as i
-    ON d.slug = SUBSTRING_INDEX(TABLE_NAME, '_', -1)";
-  
-    $conditions = array();
-    $args = array();
-    if ( ! current_user_can( 'edit_posts' ) ) {
-      $conditions[] = "d.permissions = 'public'";
-    }
-    if ($q) {
-      $like = '%' . $wpdb->esc_like( $q ) . '%';
-      $conditions[] = '(lower(d.slug) LIKE %s OR lower(d.name) LIKE %s OR lower(d.description) LIKE %s OR lower(d.tag) LIKE %s)';
-      array_push( $args, $like, $like, $like, $like );
-    }
-    $where = $conditions ? ' WHERE ' . implode( ' AND ', $conditions ) : '';
-    $query_total .= $where;
-    $query = $wpdb->prepare(
-      $query . $where . ' ORDER BY updated DESC LIMIT %d, %d',
-      array_merge( $args, array( $start_at, $per_page ) )
-    );
-
-    $total = $wpdb->get_var( $args ? $wpdb->prepare( $query_total, $args ) : $query_total );
-    $data = $wpdb->get_results($query);
+    ON d.slug = SUBSTRING_INDEX(TABLE_NAME, '_', -1)"
+        . " WHERE (%d = 1 OR d.permissions = 'public')"
+        . " AND (%s = '' OR lower(d.slug) LIKE %s OR lower(d.name) LIKE %s OR lower(d.description) LIKE %s OR lower(d.tag) LIKE %s)"
+        . ' ORDER BY updated DESC LIMIT %d, %d',
+      array( $see_all, $like, $like, $like, $like, $like, $start_at, $per_page )
+    ) );
     if ($wpdb->last_error) {
       throw new Exception($wpdb->last_error );
     }
@@ -385,9 +385,9 @@ function vpress_create_dataset( $request ) {
       )
     );
   
-    $query = "SELECT
+    $data = $wpdb->get_results( $wpdb->prepare( "SELECT
       d.*,
-      CASE 
+      CASE
         WHEN (DATA_LENGTH + INDEX_LENGTH) >= 1048576
           THEN  CONCAT(TRUNCATE((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024, 1),' ' , 'MB')
         WHEN (DATA_LENGTH + INDEX_LENGTH) < 1048576 AND (DATA_LENGTH + INDEX_LENGTH) >= 1024
@@ -396,12 +396,10 @@ function vpress_create_dataset( $request ) {
           THEN CONCAT((DATA_LENGTH + INDEX_LENGTH),' ' , 'Bytes')
       END AS size,
       TABLE_ROWS AS `rows`
-    FROM $table_name as d
+    FROM {$wpdb->prefix}vpresscore_datasets as d
     LEFT JOIN information_schema.tables as i
     ON d.slug = SUBSTRING_INDEX(TABLE_NAME, '_', -1)
-    WHERE id = $wpdb->insert_id";
-  
-    $data = $wpdb->get_results($query);
+    WHERE id = %d", $wpdb->insert_id ) );
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
     }
@@ -546,14 +544,14 @@ function vpress_delete_dataset( $request ) {
     $id = (int)$request->get_param('id');
     $table_name = $wpdb->prefix.'vpresscore_datasets';
   
-    $table = $wpdb->get_row("SELECT slug FROM $table_name WHERE id = $id");
+    $table = $wpdb->get_row( $wpdb->prepare( "SELECT slug FROM {$wpdb->prefix}vpresscore_datasets WHERE id = %d", $id ) );
     $slug = $table ? 'vpress_' . $table->slug : '';
     if ( ! vpress_guard_identifier( $slug ) ) {
       return new WP_Error( 'vpress_unknown_dataset', __( 'Unknown dataset.', 'vpress' ), array( 'status' => 400 ) );
     }
     $data = $wpdb->delete( $table_name, array( 'id' => $id ), array( '%d' ) );
     $charts = $wpdb->delete( $wpdb->prefix.'vpresscore_charts', array( 'dataset_id' => $id ), array( '%d' ) );
-    $remove = $wpdb->query( "DROP TABLE IF EXISTS `$slug`" );
+    $remove = $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $slug ) );
   
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -572,23 +570,20 @@ function vpress_datasets_charts( $request ) {
   try {
     global $wpdb;
     $id = (int)$request->get_param('id');
-    $table_name = $wpdb->prefix.'vpresscore_charts';
-  
-    $visibility = '';
+
+    // 1 lifts the public-only filter (edit_posts), 0 keeps it; bound as a
+    // value so both statements are fixed text.
+    $see_all = 1;
     if ( ! current_user_can( 'edit_posts' ) ) {
       $dataset = $wpdb->get_row( $wpdb->prepare( "SELECT permissions FROM {$wpdb->prefix}vpresscore_datasets WHERE id = %d", $id ) );
       if ( $dataset && ! vpress_anonymous_can_read_dataset( $id, $dataset->permissions ) ) {
         return new WP_Error( 'vpress_forbidden', __( 'This dataset is private.', 'vpress' ), array( 'status' => 403 ) );
       }
-      $visibility = " AND permissions = 'public'";
+      $see_all = 0;
     }
 
-    $query_total = "SELECT COUNT(*) AS total FROM $table_name WHERE dataset_id = $id$visibility";
-    $query = "SELECT * FROM $table_name WHERE dataset_id = $id$visibility";
-    $query .= " ORDER BY updated DESC";
-    $query .= " LIMIT 10";
-    $total = $wpdb->get_var($query_total);
-    $data = $wpdb->get_results($query);
+    $total = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) AS total FROM {$wpdb->prefix}vpresscore_charts WHERE dataset_id = %d AND (%d = 1 OR permissions = 'public')", $id, $see_all ) );
+    $data = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}vpresscore_charts WHERE dataset_id = %d AND (%d = 1 OR permissions = 'public') ORDER BY updated DESC LIMIT 10", $id, $see_all ) );
   
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -625,6 +620,73 @@ function vpress_dataset_bad_column(): WP_Error {
   return new WP_Error( 'vpress_bad_column', __( 'Unknown column.', 'vpress' ), array( 'status' => 400 ) );
 }
 
+/**
+ * The 400 for a column type outside the allowed list.
+ */
+function vpress_dataset_bad_type(): WP_Error {
+	return new WP_Error( 'vpress_bad_type', __( 'Unsupported column type.', 'vpress' ), array( 'status' => 400 ) );
+}
+
+/*
+ * A column type is an SQL keyword. $wpdb->prepare() binds values (%s) and
+ * identifiers (%i) but has no placeholder for a keyword, so each type below
+ * gets its own fixed statement and any other type never reaches the database.
+ */
+
+/**
+ * `ALTER TABLE … CHANGE` to one of the types the admin data table offers.
+ *
+ * @param string $table  Bare dataset table, already resolved by the guard.
+ * @param string $column A real column of $table.
+ * @param string $type   text, int, date or boolean.
+ * @return int|bool|WP_Error What $wpdb->query() returns, or a 400.
+ */
+function vpress_dataset_change_column_type( string $table, string $column, string $type ) {
+	global $wpdb;
+	switch ( $type ) {
+		case 'text':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i text NULL DEFAULT NULL;', $table, $column, $column ) );
+		case 'int':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i int NULL DEFAULT NULL;', $table, $column, $column ) );
+		case 'date':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i date NULL DEFAULT NULL;', $table, $column, $column ) );
+		case 'boolean':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i boolean NULL DEFAULT NULL;', $table, $column, $column ) );
+	}
+	return vpress_dataset_bad_type();
+}
+
+/**
+ * `ALTER TABLE … CHANGE` that renames a column and keeps its type.
+ *
+ * $type is the column's INFORMATION_SCHEMA DATA_TYPE. Only the types a
+ * Vpress dataset table can hold are accepted: TEXT (imported columns),
+ * TIMESTAMP (`created`, `updated`) and what vpress_dataset_change_column_type()
+ * produces (int, date, and boolean, which MySQL stores as tinyint).
+ *
+ * @param string $table    Bare dataset table, already resolved by the guard.
+ * @param string $old      A real column of $table.
+ * @param string $new_name The new name, already a guarded identifier.
+ * @param string $type     DATA_TYPE of $old.
+ * @return int|bool|WP_Error What $wpdb->query() returns, or a 400.
+ */
+function vpress_dataset_rename_column_as( string $table, string $old, string $new_name, string $type ) {
+	global $wpdb;
+	switch ( $type ) {
+		case 'text':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i text;', $table, $old, $new_name ) );
+		case 'int':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i int;', $table, $old, $new_name ) );
+		case 'date':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i date;', $table, $old, $new_name ) );
+		case 'tinyint':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i tinyint;', $table, $old, $new_name ) );
+		case 'timestamp':
+			return $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE %i %i timestamp;', $table, $old, $new_name ) );
+	}
+	return vpress_dataset_bad_type();
+}
+
 function vpress_delete_column( $request ) {
   try {
     global $wpdb;
@@ -632,10 +694,10 @@ function vpress_delete_column( $request ) {
     if ( is_wp_error( $target ) ) {
       return $target;
     }
-    list( $table, , $column ) = $target;
+    list( , $table, $column ) = $target;
 
-    $query = "ALTER TABLE $table DROP COLUMN `$column`;";
-    $sql = $wpdb->query($query);
+    $sql = $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN %i;', $table, $column ) );
+    $query = $wpdb->last_query;
 
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -661,19 +723,18 @@ function vpress_rename_column( $request ) {
     if ( ! is_string( $new ) || ! vpress_guard_identifier( $new ) ) {
       return vpress_dataset_bad_column();
     }
-    list( $table, $bare_table, $old ) = $target;
+    list( , $table, $old ) = $target;
 
     $type = $wpdb->get_var( $wpdb->prepare(
       'SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE table_name = %s AND COLUMN_NAME = %s;',
-      $bare_table,
+      $table,
       $old
     ) );
-    if ( ! is_string( $type ) || ! preg_match( '/^[a-z]+$/D', $type ) ) {
-      return new WP_Error( 'vpress_bad_type', __( 'Unsupported column type.', 'vpress' ), array( 'status' => 400 ) );
+    $sql = vpress_dataset_rename_column_as( $table, $old, $new, is_string( $type ) ? $type : '' );
+    if ( is_wp_error( $sql ) ) {
+      return $sql;
     }
-
-    $query = "ALTER TABLE $table CHANGE `$old` `$new` $type;";
-    $sql = $wpdb->query($query);
+    $query = $wpdb->last_query;
 
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -698,12 +759,15 @@ function vpress_change_data_type_column( $request ) {
     }
     // The column types the admin data table offers.
     if ( ! in_array( $type, array( 'text', 'int', 'date', 'boolean' ), true ) ) {
-      return new WP_Error( 'vpress_bad_type', __( 'Unsupported column type.', 'vpress' ), array( 'status' => 400 ) );
+      return vpress_dataset_bad_type();
     }
-    list( $table, , $column ) = $target;
+    list( , $table, $column ) = $target;
 
-    $query = "ALTER TABLE $table CHANGE `$column` `$column` $type NULL DEFAULT NULL;";
-    $sql = $wpdb->query($query);
+    $sql = vpress_dataset_change_column_type( $table, $column, $type );
+    if ( is_wp_error( $sql ) ) {
+      return $sql;
+    }
+    $query = $wpdb->last_query;
 
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -751,7 +815,7 @@ function vpress_dataset_table_columns( string $table ): array {
 	if ( ! vpress_guard_identifier( $table ) ) {
 		return array();
 	}
-	return array_map( 'strval', (array) $wpdb->get_col( "SHOW COLUMNS FROM `$table`" ) );
+	return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) ) );
 }
 
 /**
@@ -824,8 +888,8 @@ function vpress_dataset_replace_table( string $slug, string $tmp_csv_path ) {
 
 	// Leftovers of an interrupted refresh: a stale __new would be appended
 	// to (CREATE TABLE IF NOT EXISTS), a stale __old would block the RENAME.
-	$wpdb->query( "DROP TABLE IF EXISTS `$new`" );
-	$wpdb->query( "DROP TABLE IF EXISTS `$old`" );
+	$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $new ) );
+	$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $old ) );
 
 	$drift = null;
 	$error = vpress_import_from_file( $tmp_csv_path, $new );
@@ -839,20 +903,20 @@ function vpress_dataset_replace_table( string $slug, string $tmp_csv_path ) {
 				vpress_dataset_table_columns( $new )
 			);
 		}
-		$wpdb->query(
-			$live_exists
-				? "RENAME TABLE `$live` TO `$old`, `$new` TO `$live`"
-				: "RENAME TABLE `$new` TO `$live`"
-		);
+		if ( $live_exists ) {
+			$wpdb->query( $wpdb->prepare( 'RENAME TABLE %i TO %i, %i TO %i', $live, $old, $new, $live ) );
+		} else {
+			$wpdb->query( $wpdb->prepare( 'RENAME TABLE %i TO %i', $new, $live ) );
+		}
 		if ( $wpdb->last_error ) {
 			$error = vpress_db_error( $wpdb->last_error, 500, 'vpress_swap_failed' );
 		} elseif ( $live_exists ) {
-			$wpdb->query( "DROP TABLE IF EXISTS `$old`" );
+			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $old ) );
 		}
 	}
 
 	if ( null !== $error ) {
-		$wpdb->query( "DROP TABLE IF EXISTS `$new`" );
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $new ) );
 		vpress_dataset_record_refresh( $slug, $error );
 		return $error;
 	}
