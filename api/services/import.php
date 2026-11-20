@@ -2,6 +2,7 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 require_once __DIR__ . '/class-vpress-debug-output.php';
+require_once __DIR__ . '/class-vpress-csv.php';
 
 /**
  * Route D′ import pipeline: chunked upload → server-side parse → client-driven
@@ -181,21 +182,20 @@ function vpress_import_detect_encoding( $sample ) {
  * @return array|WP_Error array( header cells, encoding, data byte offset ).
  */
 function vpress_import_read_header( $path ) {
-  $handle = fopen( $path, 'r' );
-  if ( ! $handle ) {
+  $file = vpress_csv_open( $path );
+  if ( ! $file ) {
     return new WP_Error( 'tmp_read_failed', 'No se pudo leer el archivo temporal.', array( 'status' => 500 ) );
   }
-  $sample = fread( $handle, 64 * KB_IN_BYTES );
+  $sample = $file->fread( 64 * KB_IN_BYTES );
   $encoding = vpress_import_detect_encoding( (string) $sample );
-  rewind( $handle );
+  $file->rewind();
   // Strip BOM if present so the first header cell is clean.
-  $bom = fread( $handle, 3 );
+  $bom = $file->fread( 3 );
   if ( $bom !== "\xEF\xBB\xBF" ) {
-    rewind( $handle );
+    $file->rewind();
   }
-  $header = fgetcsv( $handle, 0, ',' );
+  $header = vpress_csv_read( $file );
   if ( ! $header || count( array_filter( $header ) ) === 0 ) {
-    fclose( $handle );
     return new WP_Error( 'invalid_header', 'No se pudo leer el encabezado del CSV.', array( 'status' => 400 ) );
   }
   if ( $encoding !== 'UTF-8' ) {
@@ -203,8 +203,7 @@ function vpress_import_read_header( $path ) {
       return iconv( $encoding, 'UTF-8//TRANSLIT', (string) $v );
     }, $header );
   }
-  $data_offset = ftell( $handle );
-  fclose( $handle );
+  $data_offset = $file->ftell();
   return array( $header, $encoding, $data_offset );
 }
 
@@ -217,16 +216,16 @@ function vpress_import_read_header( $path ) {
  * @return array|WP_Error array( 'rows' => array[], 'offset' => int, 'eof' => bool ).
  */
 function vpress_import_parse_slice( $path, $offset, $encoding, $column_count, $max_rows ) {
-  $handle = fopen( $path, 'r' );
-  if ( ! $handle ) {
+  $file = vpress_csv_open( $path );
+  if ( ! $file ) {
     return new WP_Error( 'tmp_read_failed', 'No se pudo leer el archivo temporal.', array( 'status' => 500 ) );
   }
-  fseek( $handle, (int) $offset );
+  $file->fseek( (int) $offset );
 
   $rows = array();
   $eof  = false;
   while ( count( $rows ) < $max_rows ) {
-    $data = fgetcsv( $handle, 0, ',' );
+    $data = vpress_csv_read( $file );
     if ( $data === false ) {
       $eof = true;
       break;
@@ -241,8 +240,7 @@ function vpress_import_parse_slice( $path, $offset, $encoding, $column_count, $m
     }
     $rows[] = array_slice( array_pad( $data, $column_count, '' ), 0, $column_count );
   }
-  $new_offset = ftell( $handle );
-  fclose( $handle );
+  $new_offset = $file->ftell();
   return array( 'rows' => $rows, 'offset' => (int) $new_offset, 'eof' => $eof );
 }
 
@@ -353,12 +351,11 @@ function vpress_import_abort( $request ) {
  * that is not shared publicly returns (a 200 sign-in page) instead of CSV.
  */
 function vpress_import_looks_like_html( $path ) {
-  $handle = fopen( $path, 'r' );
-  if ( ! $handle ) {
+  $file = vpress_csv_open( $path );
+  if ( ! $file ) {
     return false;
   }
-  $start = strtolower( ltrim( (string) fread( $handle, 512 ), "\xEF\xBB\xBF \t\r\n" ) );
-  fclose( $handle );
+  $start = strtolower( ltrim( (string) $file->fread( 512 ), "\xEF\xBB\xBF \t\r\n" ) );
   return 0 === strpos( $start, '<!doctype html' ) || 0 === strpos( $start, '<html' );
 }
 

@@ -3,6 +3,7 @@ defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/class-vpress-query-guard.php';
 require_once __DIR__ . '/class-vpress-debug-output.php';
+require_once __DIR__ . '/class-vpress-csv.php';
 
 function vpress_clean_string($string) {
   $string = str_replace(' ', '', $string);
@@ -166,7 +167,10 @@ function vpress_upload_dataset( $request ) {
           throw new Exception( 'Invalid mime type' );
     }
     // we've passed our checks, now read and process the file
-    $handle = fopen( $file['tmp_name'], 'r' );
+    $csv = vpress_csv_open( $file['tmp_name'] );
+    if ( ! $csv ) {
+      throw new Exception( 'Could not read the uploaded file.' );
+    }
     $headerFlag = true;
     $header = null;
     global $wpdb;
@@ -181,7 +185,7 @@ function vpress_upload_dataset( $request ) {
     $inserted = 0;
     $batch_size = 500;
 
-    while ( ( $data = fgetcsv( $handle, 0, ',' ) ) !== FALSE ) {
+    while ( ( $data = vpress_csv_read( $csv ) ) !== FALSE ) {
       if ( $headerFlag ) {
         $header = $data;
        
@@ -190,7 +194,7 @@ function vpress_upload_dataset( $request ) {
         continue;
       }
 
-      // Skip blank lines (fgetcsv yields array(null) for them).
+      // Skip blank lines (they read as array(null)).
       if ( $data === array( null ) ) {
         continue;
       }
@@ -207,7 +211,7 @@ function vpress_upload_dataset( $request ) {
       $inserted += vpress_insert_rows( $table_name, $columns, $pending_rows );
     }
 
-    fclose( $handle );
+    $csv = null;
 
     if($wpdb->last_error ) {
       throw new Exception($wpdb->last_error);
