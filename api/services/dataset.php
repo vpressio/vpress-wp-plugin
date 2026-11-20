@@ -1,4 +1,5 @@
 <?php
+defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/class-vpress-query-guard.php';
 require_once __DIR__ . '/class-vpress-debug-output.php';

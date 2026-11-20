@@ -1,4 +1,6 @@
 <?php
+defined( 'ABSPATH' ) || exit;
+
 //NAMESPACE
 define('VPRESS_API_BASE_URL','vpress/v1');
 //EDITABLE: POST, PUT, PATCH
