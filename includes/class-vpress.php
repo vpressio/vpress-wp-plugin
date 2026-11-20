@@ -226,21 +226,69 @@ class Vpress {
 		$this->loader->add_action( 'init', 'Vpress_Blocks', 'register' );
 	}
 
-	private function is_develop_serve($PORT) {
-		$location;
-		$env;
-		$connection = @fsockopen('localhost', $PORT);
-		if ( $connection ) {
-			$env = 'dev';
-			$location =  'http://localhost:' . $PORT;
-		} else {
-			$env = 'prod';
-			$location = plugin_dir_url(dirname(__FILE__)) . 'admin/dist/';
+	/**
+	 * Where the admin client loads from: the Vite dev server on $port when this
+	 * is a development site and Vite answers there, the built admin/dist/
+	 * bundle otherwise.
+	 *
+	 * @param     string|int $port Vite dev server port.
+	 * @return    array      { env: 'dev'|'prod', location: string }.
+	 */
+	private function is_develop_serve( $port ) {
+		if ( self::may_use_dev_server() && self::is_vite_dev_server( $port ) ) {
+			return array(
+				'env'      => 'dev',
+				'location' => 'http://localhost:' . (int) $port,
+			);
 		}
 		return array(
-			'env' => $env,
-			'location' => $location
+			'env'      => 'prod',
+			'location' => plugin_dir_url( dirname( __FILE__ ) ) . 'admin/dist/',
 		);
+	}
+
+	/**
+	 * Whether this site looks for a Vite dev server at all.
+	 *
+	 * Only development sites do, so a production site never makes the probe
+	 * request. The VPRESS_DEV_SERVER constant decides when it is defined (true
+	 * or false); otherwise the WordPress environment type must be `local` or
+	 * `development` (WP_ENVIRONMENT_TYPE).
+	 *
+	 * @since     0.4.0
+	 * @return    bool
+	 */
+	private static function may_use_dev_server() {
+		if ( defined( 'VPRESS_DEV_SERVER' ) ) {
+			return (bool) VPRESS_DEV_SERVER;
+		}
+		return in_array( wp_get_environment_type(), array( 'local', 'development' ), true );
+	}
+
+	/**
+	 * Is a *Vite* dev server answering on $port?
+	 *
+	 * An open port is not proof. Any other project's dev server can hold it,
+	 * and loading its HTML 404 as an ES module leaves the admin screen blank
+	 * with no PHP error and nothing in the WordPress log. So ask for Vite's own
+	 * client module and require a JavaScript 200 back.
+	 *
+	 * @since     0.4.0
+	 * @param     string|int $port Port to probe.
+	 * @return    bool       True only when Vite itself answers.
+	 */
+	private static function is_vite_dev_server( $port ) {
+		$response = wp_remote_get(
+			'http://localhost:' . (int) $port . '/@vite/client',
+			array(
+				'timeout'     => 1,
+				'redirection' => 0,
+			)
+		);
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return false;
+		}
+		return false !== stripos( (string) wp_remote_retrieve_header( $response, 'content-type' ), 'javascript' );
 	}
 
 	/**
