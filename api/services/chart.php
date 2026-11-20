@@ -284,40 +284,67 @@ function vpress_chart_sql_error( string $code, string $message ): WP_Error {
  * A column reference the admin sent (optionally backtick-quoted), accepted
  * only when it is a real column of the dataset table.
  *
- * @return string|WP_Error Backtick-quoted column.
+ * @return string|WP_Error The bare column name, to be bound with %i.
  */
 function vpress_chart_sql_column( $name, array $allowed_columns ) {
 	if ( is_string( $name ) ) {
 		$bare = vpress_guard_unquote( $name );
 		if ( vpress_guard_identifier( $bare ) && in_array( $bare, $allowed_columns, true ) ) {
-			return '`' . $bare . '`';
+			return $bare;
 		}
 	}
 	return vpress_chart_sql_error( 'vpress_bad_column', __( 'Unknown column.', 'vpress' ) );
 }
 
 /**
+ * The SQL of one aggregate over a %i column. Function names are keywords,
+ * which prepare() cannot bind, so each one is a fixed string.
+ *
+ * @param string $func A vpress_guard_aggregate() result other than total_count.
+ * @return string|null Null for anything else.
+ */
+function vpress_chart_sql_aggregate( string $func ): ?string {
+	switch ( strtolower( $func ) ) {
+		case 'sum':
+			return 'SUM(%i)';
+		case 'avg':
+			return 'AVG(%i)';
+		case 'min':
+			return 'MIN(%i)';
+		case 'max':
+			return 'MAX(%i)';
+		case 'count':
+			return 'COUNT(%i)';
+		case '':
+			// A blank aggregate name has always meant the bare (column).
+			return '(%i)';
+	}
+	return null;
+}
+
+/**
  * A function_operation_* expression: COUNT(*) or MIN/MAX/AVG/SUM of one column.
  *
- * @return string|WP_Error
+ * @return array|WP_Error array( SQL with placeholders, its arguments ).
  */
 function vpress_chart_sql_function( $operation, array $allowed_columns ) {
 	$operation = is_string( $operation ) ? trim( $operation ) : '';
 	if ( preg_match( '/^COUNT\(\s*\*\s*\)$/iD', $operation ) ) {
-		return 'COUNT(*)';
+		return array( 'COUNT(*)', array() );
 	}
 	if ( preg_match( '/^(MIN|MAX|AVG|SUM)\(\s*([^()]+?)\s*\)$/iD', $operation, $m ) ) {
 		$column = vpress_chart_sql_column( $m[2], $allowed_columns );
 		if ( is_wp_error( $column ) ) {
 			return $column;
 		}
-		return strtoupper( $m[1] ) . "($column)";
+		return array( vpress_chart_sql_aggregate( $m[1] ), array( $column ) );
 	}
 	return vpress_chart_sql_error( 'vpress_bad_function', __( 'Unsupported function operation.', 'vpress' ) );
 }
 
 /**
- * One where[] clause as SQL with %s placeholders; values go to $args.
+ * One where[] clause as SQL with placeholders: the column is a %i, the
+ * values are %s. Its arguments, in placeholder order, are appended to $args.
  *
  * @return string|WP_Error
  */
@@ -337,8 +364,8 @@ function vpress_chart_sql_filter( $clause, array $allowed_columns, array &$args 
 		if ( ! is_scalar( $value ) ) {
 			return $bad;
 		}
-		$args[] = (string) $value;
-		return "$column = %s";
+		array_push( $args, $column, (string) $value );
+		return '%i = %s';
 	}
 	if ( ! is_array( $value ) || count( $value ) !== count( array_filter( $value, 'is_scalar' ) ) ) {
 		return $bad;
@@ -348,40 +375,45 @@ function vpress_chart_sql_filter( $clause, array $allowed_columns, array &$args 
 		if ( 2 !== count( $value ) ) {
 			return $bad;
 		}
-		array_push( $args, $value[0], $value[1] );
-		return "$column BETWEEN %s AND %s";
+		array_push( $args, $column, $value[0], $value[1] );
+		return '%i BETWEEN %s AND %s';
 	}
 	if ( 'IN' === $op ) {
 		// The legacy builder rendered an empty list as IN ('').
 		$value = $value ? $value : array( '' );
-		array_push( $args, ...$value );
-		return "$column IN (" . implode( ', ', array_fill( 0, count( $value ), '%s' ) ) . ')';
+		array_push( $args, $column, ...$value );
+		return '%i IN (' . implode( ', ', array_fill( 0, count( $value ), '%s' ) ) . ')';
 	}
 	return $bad;
 }
 
 /**
- * Builds the /chart/query SQL from the flat query body the admin's
+ * Builds the /chart/query statement from the flat query body the admin's
  * queryBody() sends (column_*, aggregate_*, linear_column_*,
  * function_operation_*, where[], order_by, limit). Same query shape as the
  * pre-hardening builder, but every identifier must be a real column (or a
- * select alias, for ORDER BY), every function is whitelisted, and every
- * filter value is bound through $wpdb->prepare().
+ * select alias, for ORDER BY) and every function is whitelisted.
+ *
+ * The statement is returned as a template plus its arguments, for
+ * $wpdb->prepare(): the template holds only fixed SQL and placeholders —
+ * each table, column and alias is a %i, each filter value a %s, the limit a
+ * %d — so nothing from the body is ever part of the SQL text.
  *
  * @param array $body            Flat query body; 'dataset' is the physical table.
  * @param array $allowed_columns Real column names of that table.
- * @param wpdb  $wpdb            Used only for prepare().
- * @return string|WP_Error
+ * @return array|WP_Error array( 'sql' => template, 'args' => arguments in placeholder order ).
  */
-function vpress_build_chart_sql( array $body, array $allowed_columns, $wpdb ) {
+function vpress_build_chart_query( array $body, array $allowed_columns ) {
 	$table = vpress_guard_unquote( is_string( $body['dataset'] ?? null ) ? $body['dataset'] : '' );
 	if ( ! vpress_guard_identifier( $table ) ) {
 		return vpress_chart_sql_error( 'vpress_unknown_dataset', __( 'Unknown dataset.', 'vpress' ) );
 	}
 
-	$select   = array();
-	$group_by = array();
-	$aliases  = array();
+	$select      = array();
+	$select_args = array();
+	$group_by    = array();
+	$group_args  = array();
+	$aliases     = array();
 
 	foreach ( array( 'column_head', 'column_2', 'column_3', 'column_4' ) as $key ) {
 		if ( empty( $body[ $key ] ) ) {
@@ -391,8 +423,10 @@ function vpress_build_chart_sql( array $body, array $allowed_columns, $wpdb ) {
 		if ( is_wp_error( $column ) ) {
 			return $column;
 		}
-		$select[]   = "f1.$column";
-		$group_by[] = "f1.$column";
+		$select[]      = 'f1.%i';
+		$select_args[] = $column;
+		$group_by[]    = 'f1.%i';
+		$group_args[]  = $column;
 	}
 
 	foreach ( array( 'head', '2', '3' ) as $n ) {
@@ -407,8 +441,14 @@ function vpress_build_chart_sql( array $body, array $allowed_columns, $wpdb ) {
 		if ( is_wp_error( $column ) ) {
 			return $column;
 		}
-		$aliases[] = vpress_guard_unquote( $column );
-		$select[]  = ( 'total_count' === $func ? 'COUNT(*)' : strtoupper( $func ) . "($column)" ) . " AS $column";
+		$aliases[] = $column;
+		if ( 'total_count' === $func ) {
+			$select[] = 'COUNT(*) AS %i';
+		} else {
+			$select[]      = vpress_chart_sql_aggregate( $func ) . ' AS %i';
+			$select_args[] = $column;
+		}
+		$select_args[] = $column;
 	}
 
 	foreach ( array( 'head', '2', '3', '4' ) as $n ) {
@@ -419,7 +459,8 @@ function vpress_build_chart_sql( array $body, array $allowed_columns, $wpdb ) {
 		if ( is_wp_error( $column ) ) {
 			return $column;
 		}
-		$select[] = "f1.$column";
+		$select[]      = 'f1.%i';
+		$select_args[] = $column;
 	}
 
 	foreach ( array( 'head', '2' ) as $n ) {
@@ -434,22 +475,23 @@ function vpress_build_chart_sql( array $body, array $allowed_columns, $wpdb ) {
 		if ( is_wp_error( $function ) ) {
 			return $function;
 		}
-		$aliases[] = $alias;
-		$select[]  = "($function) AS `$alias`";
+		$aliases[]   = $alias;
+		$select[]    = '(' . $function[0] . ') AS %i';
+		$select_args = array_merge( $select_args, $function[1], array( $alias ) );
 	}
 
 	if ( empty( $select ) ) {
 		return vpress_chart_sql_error( 'vpress_empty_query', __( 'Nothing to select.', 'vpress' ) );
 	}
 
-	$args  = array();
-	$where = array();
+	$where      = array();
+	$where_args = array();
 	if ( ! empty( $body['where'] ) ) {
 		if ( ! is_array( $body['where'] ) ) {
 			return vpress_chart_sql_error( 'vpress_bad_filter', __( 'Invalid filter.', 'vpress' ) );
 		}
 		foreach ( $body['where'] as $clause ) {
-			$filter = vpress_chart_sql_filter( $clause, $allowed_columns, $args );
+			$filter = vpress_chart_sql_filter( $clause, $allowed_columns, $where_args );
 			if ( is_wp_error( $filter ) ) {
 				return $filter;
 			}
@@ -457,7 +499,8 @@ function vpress_build_chart_sql( array $body, array $allowed_columns, $wpdb ) {
 		}
 	}
 
-	$order_by = '';
+	$order_by   = '';
+	$order_args = array();
 	if ( ! empty( $body['order_by'] ) ) {
 		if ( ! is_string( $body['order_by'] ) || ! preg_match( '/^\s*(`?)([A-Za-z0-9_]{1,64})\1\s+(ASC|DESC)\s*$/iD', $body['order_by'], $m ) ) {
 			return vpress_chart_sql_error( 'vpress_bad_order', __( 'Invalid sort order.', 'vpress' ) );
@@ -466,32 +509,56 @@ function vpress_build_chart_sql( array $body, array $allowed_columns, $wpdb ) {
 		if ( is_wp_error( $order_column ) ) {
 			return $order_column;
 		}
-		$order_by = "$order_column " . strtoupper( $m[3] );
+		$order_by   = 'DESC' === strtoupper( $m[3] ) ? ' ORDER BY %i DESC' : ' ORDER BY %i ASC';
+		$order_args = array( $order_column );
 	}
 
-	$limit = null;
+	$limit_sql  = '';
+	$limit_args = array();
 	if ( ! empty( $body['limit'] ) ) {
 		if ( ! is_scalar( $body['limit'] ) ) {
 			return vpress_chart_sql_error( 'vpress_bad_limit', __( 'Invalid limit.', 'vpress' ) );
 		}
-		$limit = max( 1, min( 5000, (int) $body['limit'] ) );
+		$limit_sql  = ' LIMIT %d';
+		$limit_args = array( max( 1, min( 5000, (int) $body['limit'] ) ) );
 	}
 
-	$sql = 'SELECT ' . implode( ',', $select ) . " FROM `$table` as f1";
+	$sql = 'SELECT ' . implode( ',', $select ) . ' FROM %i as f1';
 	if ( $where ) {
 		$sql .= ' WHERE ' . implode( ' AND ', $where );
 	}
 	if ( $group_by ) {
 		$sql .= ' GROUP BY ' . implode( ',', $group_by );
 	}
-	if ( '' !== $order_by ) {
-		$sql .= " ORDER BY $order_by";
-	}
-	if ( null !== $limit ) {
-		$sql .= " LIMIT $limit";
-	}
+	$sql .= $order_by . $limit_sql;
 
-	return $args ? $wpdb->prepare( $sql, $args ) : $sql;
+	return array(
+		'sql'  => $sql,
+		'args' => array_merge( $select_args, array( $table ), $where_args, $group_args, $order_args, $limit_args ),
+	);
+}
+
+/**
+ * Runs the /chart/query statement for a resolved body (see
+ * vpress_resolve_chart_query()) against the real columns of its table.
+ *
+ * The one place a built chart statement reaches the database. Check
+ * $wpdb->last_error afterwards, as for any $wpdb read.
+ *
+ * @param array  $body   Flat body whose 'dataset' is the guarded physical table.
+ * @param wpdb   $wpdb   Database.
+ * @param string $output OBJECT or ARRAY_A.
+ * @return array|WP_Error The rows, or the builder's 400.
+ */
+function vpress_run_chart_query( array $body, $wpdb, $output = OBJECT ) {
+	$query = vpress_build_chart_query( $body, vpress_guard_columns( is_string( $body['dataset'] ?? null ) ? $body['dataset'] : '' ) );
+	if ( is_wp_error( $query ) ) {
+		return $query;
+	}
+	$sql  = $query['sql'];
+	$args = $query['args'];
+	// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- False positive: the template is a variable only because the select list and filters vary; vpress_build_chart_query() assembles it from fixed SQL and %i/%s/%d placeholders, and every identifier and value is in $args, bound here by prepare().
+	return $wpdb->get_results( $wpdb->prepare( $sql, $args ), $output );
 }
 
 /**
@@ -557,12 +624,10 @@ function vpress_query_chart_data( $request ) {
 		return $body;
 	}
 
-	$sql = vpress_build_chart_sql( $body, vpress_guard_columns( $body['dataset'] ), $wpdb );
-	if ( is_wp_error( $sql ) ) {
-		return $sql;
+	$data = vpress_run_chart_query( $body, $wpdb );
+	if ( is_wp_error( $data ) ) {
+		return $data;
 	}
-
-	$data = $wpdb->get_results( $sql );
 	if ( $wpdb->last_error ) {
 		return vpress_db_error( $wpdb->last_error );
 	}
@@ -689,7 +754,12 @@ function vpress_get_chart_data( $request ) {
       $columns[] = $column;
     }
 
-    $data = $wpdb->get_results( 'SELECT ' . implode( ', ', $columns ) . " FROM $table" );
+    // Columns are whitelisted bare names and the table is registry-checked;
+    // all of them are bound as %i.
+    $data = $wpdb->get_results( $wpdb->prepare(
+      'SELECT ' . implode( ', ', array_fill( 0, count( $columns ), '%i' ) ) . ' FROM %i',
+      array_merge( $columns, array( vpress_guard_unquote( $table ) ) )
+    ) );
 
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -708,9 +778,8 @@ function vpress_get_chart( $request ) {
   try {
     global $wpdb;
     $id = (int)$request->get_param('id');
-    $table_name = $wpdb->prefix.'vpresscore_charts';
 
-    $data = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $table_name WHERE id = %d", $id ) );
+    $data = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}vpresscore_charts WHERE id = %d", $id ) );
 
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -735,27 +804,26 @@ function vpress_list_charts( $request ) {
     $page = (int)$request->get_param('page');
     $per_page = (int)$request->get_param('perPage');
     $start_at = $per_page * ($page - 1);
-    $table_name = $wpdb->prefix.'vpresscore_charts';
 
-    $conditions = array();
-    $args = array();
-    if ( ! current_user_can( 'edit_posts' ) ) {
-      $conditions[] = "permissions = 'public'";
-    }
-    if ($q) {
-      $like = '%' . $wpdb->esc_like( $q ) . '%';
-      $conditions[] = '(lower(value) LIKE %s OR lower(description) LIKE %s OR lower(tags) LIKE %s)';
-      array_push( $args, $like, $like, $like );
-    }
-    $where = $conditions ? ' WHERE ' . implode( ' AND ', $conditions ) : '';
+    // Both filters are bound as values, so the statements are fixed text.
+    // $see_all: 1 lifts the public-only filter (edit_posts), 0 keeps it.
+    // $like: '' when there is no search term, which disables the search.
+    $see_all = current_user_can( 'edit_posts' ) ? 1 : 0;
+    $like    = $q ? '%' . $wpdb->esc_like( $q ) . '%' : '';
 
-    $query_total = "SELECT COUNT(*) AS total FROM $table_name$where";
-    $query = $wpdb->prepare(
-      "SELECT * FROM $table_name$where ORDER BY updated DESC LIMIT %d, %d",
-      array_merge( $args, array( $start_at, $per_page ) )
-    );
-    $total = $wpdb->get_var( $args ? $wpdb->prepare( $query_total, $args ) : $query_total );
-    $data = $wpdb->get_results($query);
+    $total = $wpdb->get_var( $wpdb->prepare(
+      "SELECT COUNT(*) AS total FROM {$wpdb->prefix}vpresscore_charts"
+        . " WHERE (%d = 1 OR permissions = 'public')"
+        . " AND (%s = '' OR lower(value) LIKE %s OR lower(description) LIKE %s OR lower(tags) LIKE %s)",
+      array( $see_all, $like, $like, $like, $like )
+    ) );
+    $data = $wpdb->get_results( $wpdb->prepare(
+      "SELECT * FROM {$wpdb->prefix}vpresscore_charts"
+        . " WHERE (%d = 1 OR permissions = 'public')"
+        . " AND (%s = '' OR lower(value) LIKE %s OR lower(description) LIKE %s OR lower(tags) LIKE %s)"
+        . ' ORDER BY updated DESC LIMIT %d, %d',
+      array( $see_all, $like, $like, $like, $like, $start_at, $per_page )
+    ) );
 
     if($wpdb->last_error){
       throw new Exception($wpdb->last_error);
@@ -833,7 +901,7 @@ function vpress_update_chart( $request ) {
     // before the row is written, and refuse a config over the cap. The
     // annotation counter is floored against the row already on disk, so no
     // client can lower it by deleting the annotation that carried it.
-    $stored = $wpdb->get_var( $wpdb->prepare( "SELECT value FROM $table_name WHERE id = %d", $id ) );
+    $stored = $wpdb->get_var( $wpdb->prepare( "SELECT value FROM {$wpdb->prefix}vpresscore_charts WHERE id = %d", $id ) );
     $value = vpress_sanitize_chart_value( $value, vpress_annotation_seq_from_value( $stored ) );
     if ( is_wp_error( $value ) ) {
       return $value;

@@ -52,8 +52,8 @@ final class VisibilityTest extends TestCase {
 
 		$this->assertSame(
 			array(
-				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE permissions = 'public'",
-				"SELECT * FROM wp_vpresscore_charts WHERE permissions = 'public' ORDER BY updated DESC LIMIT 6, 6",
+				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE (0 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '')",
+				"SELECT * FROM wp_vpresscore_charts WHERE (0 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '') ORDER BY updated DESC LIMIT 6, 6",
 			),
 			$this->wpdb->queries
 		);
@@ -65,8 +65,8 @@ final class VisibilityTest extends TestCase {
 
 		$this->assertSame(
 			array(
-				'SELECT COUNT(*) AS total FROM wp_vpresscore_charts',
-				'SELECT * FROM wp_vpresscore_charts ORDER BY updated DESC LIMIT 6, 6',
+				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE (1 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '')",
+				"SELECT * FROM wp_vpresscore_charts WHERE (1 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '') ORDER BY updated DESC LIMIT 6, 6",
 			),
 			$this->wpdb->queries
 		);
@@ -77,7 +77,7 @@ final class VisibilityTest extends TestCase {
 
 		$like = "'%x\\' or 1=1 -- 50\\\\%%'";
 		$this->assertSame(
-			"SELECT * FROM wp_vpresscore_charts WHERE permissions = 'public' AND (lower(value) LIKE $like OR lower(description) LIKE $like OR lower(tags) LIKE $like) ORDER BY updated DESC LIMIT 6, 6",
+			"SELECT * FROM wp_vpresscore_charts WHERE (0 = 1 OR permissions = 'public') AND ($like = '' OR lower(value) LIKE $like OR lower(description) LIKE $like OR lower(tags) LIKE $like) ORDER BY updated DESC LIMIT 6, 6",
 			$this->wpdb->queries[1]
 		);
 	}
