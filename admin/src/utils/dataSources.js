@@ -149,14 +149,15 @@ export function provenanceLine(fields = {}) {
   const license = String(fields.license || '').trim();
   if (license) parts.push(license);
 
-  // The figure dates live sources by their last successful refresh, and
-  // formats both with the site's date_format - never as relative time.
+  // Same rule as vpress_provenance_date_text(): a live source is dated by
+  // its last successful refresh, anything else by the day it was retrieved,
+  // and neither is called "Data as of" - neither says how current the data
+  // itself is. Formatted with the site's date_format, never as relative time.
   const live = fields.source_type && fields.source_type !== 'upload';
-  const date =
-    live && fields.last_refreshed_at
-      ? provenanceDateLabel(mysqlDay(fields.last_refreshed_at))
-      : provenanceDateLabel(fields.retrieved_at);
-  if (date) parts.push(`Data as of ${date}`);
+  const refreshed = live && fields.last_refreshed_at ? provenanceDateLabel(mysqlDay(fields.last_refreshed_at)) : '';
+  const retrieved = refreshed ? '' : provenanceDateLabel(fields.retrieved_at);
+  if (refreshed) parts.push(`Refreshed ${refreshed}`);
+  else if (retrieved) parts.push(`Retrieved ${retrieved}`);
 
   parts.push('Download data (JSON)');
   return parts.join(' · ');
