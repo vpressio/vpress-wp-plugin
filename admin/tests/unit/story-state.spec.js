@@ -85,6 +85,18 @@ describe('normalizeStoryOverrides', () => {
     expect(normalizeStoryOverrides('{"show":["a1"]}')).toEqual({ show: ['a1'] });
   });
 
+  it('keeps the server’s signed query token, and only a well-formed one', () => {
+    // Printed by vpress_story_step_token(): hex payload, a dot, hex HMAC.
+    const token = '7b2263223a317d.' + 'a'.repeat(64);
+    expect(normalizeStoryOverrides({ filters: [{ slug: 'mes', value: ['Oct'] }], token })).toEqual({
+      filters: [{ slug: 'mes', type: 'ordinal', value: ['Oct'] }],
+      token
+    });
+    ['', 'nope', '7b2263223a317d.' + 'z'.repeat(64), 'eyJjIjoxfQ.' + 'a'.repeat(64), 17, { a: 1 }].forEach((bad) => {
+      expect(normalizeStoryOverrides({ token: bad })).toEqual({});
+    });
+  });
+
   it('omits an empty title, filter list or chart type rather than storing a blank', () => {
     expect(normalizeStoryOverrides({ title: '   ', chartType: '', filters: [] })).toEqual({});
   });

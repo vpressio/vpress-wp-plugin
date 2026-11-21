@@ -159,6 +159,11 @@ export default {
           ...queryBody(values, this.dataset.slug, this.dataset.source),
           chart_id: this.chartId
         };
+        // Readers who are not logged in get the SAVED chart's query, never
+        // this body; the step's filters reach them only through the token
+        // the server signed when it printed the step.
+        const stepToken = this.storyOverrides && this.storyOverrides.token;
+        if (stepToken) query.story_step = stepToken;
         const rows = await this.request('chart/query', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
