@@ -167,7 +167,9 @@ export function applyAnnotationClasses(root, overrides) {
   const nodes = Array.from(root.querySelectorAll('[data-annotation-id]'));
   const state = nodes.map((node) => {
     const id = String(node.getAttribute('data-annotation-id') || '').toLowerCase();
-    const hidden = hide.includes(id) || (allow !== null && !allow.includes(id));
+    // No allow-list: the chart as drawn, where a story-only note stays hidden.
+    const storyOnly = node.getAttribute('data-annotation-story-only') === 'true';
+    const hidden = hide.includes(id) || (allow !== null ? !allow.includes(id) : storyOnly);
     return { node, id, hidden, emphasized: !hidden && emphasize.includes(id) };
   });
 

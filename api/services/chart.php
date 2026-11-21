@@ -91,7 +91,7 @@ function vpress_sanitize_annotation( $raw ): ?array {
 		return null;
 	}
 
-	// Key order is part of the stored shape: id, type, axis, position, label, color.
+	// Key order is part of the stored shape: id, type, axis, position, label, color, storyOnly.
 	$clean = array(
 		'id'   => $id,
 		'type' => $type,
@@ -121,6 +121,13 @@ function vpress_sanitize_annotation( $raw ): ?array {
 	$color = isset( $raw['color'] ) && is_string( $raw['color'] ) ? strtolower( trim( $raw['color'] ) ) : '';
 	if ( in_array( $color, VPRESS_ANNOTATION_COLORS, true ) ) {
 		$clean['color'] = $color;
+	}
+
+	// Drawn only in the story steps that turn it on, never on the chart's own
+	// page or in a plain chart block. Stored only when set, so a chart saved
+	// before the flag existed keeps its exact shape.
+	if ( true === ( $raw['storyOnly'] ?? null ) ) {
+		$clean['storyOnly'] = true;
 	}
 
 	return $clean;

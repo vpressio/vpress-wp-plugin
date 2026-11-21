@@ -583,6 +583,19 @@ final class FigureTextTest extends TestCase {
 		);
 	}
 
+	public function test_a_story_only_note_is_not_in_the_charts_own_description(): void {
+		// Outside a story it is not drawn, so it is not described either.
+		$this->assertSame(
+			self::BARS_SENTENCE . ' Annotated: Everywhere (Sonora).',
+			$this->annotated(
+				array(
+					array( 'id' => 'a', 'type' => 'point', 'x' => 'Jalisco', 'y' => 1, 'label' => 'One step only', 'storyOnly' => true ),
+					array( 'id' => 'b', 'type' => 'point', 'x' => 'Sonora', 'y' => 1, 'label' => 'Everywhere' ),
+				)
+			)
+		);
+	}
+
 	public function test_stacked_bars_say_stacked(): void {
 		$chart = (object) array( 'id' => '1', 'value' => json_encode( array_merge( json_decode( VpressFixtures::CHART_1_VALUE, true ), array( 'stackedBars' => true ) ) ) );
 

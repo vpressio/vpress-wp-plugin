@@ -234,21 +234,38 @@ describe('drawAnnotations', () => {
     expect(Number(rule.getAttribute('y2'))).toBe(HEIGHT);
   });
 
-  it('a point beyond the domain pins its dot inside the plot', () => {
-    const { group } = draw([{ id: 'a1', type: 'point', x: 'Oct', y: 99999999, label: 'Pico' }]);
-    const dot = group.querySelector('.vpress-annotation__dot');
+  it('a point beyond the domain is not drawn, rather than pinned to the edge', () => {
+    // Pinned, it marked a value the chart does not show, at a place that
+    // means something else.
+    const { group } = draw([
+      { id: 'a1', type: 'point', x: 'Oct', y: 99999999, label: 'Pico' },
+      { id: 'a2', type: 'point', x: 'Oct', y: 500, label: 'Dentro' }
+    ]);
 
-    expect(Number(dot.getAttribute('cy'))).toBe(0);
-    expect(Number(dot.getAttribute('cx'))).toBeGreaterThanOrEqual(0);
-    expect(Number(dot.getAttribute('cx'))).toBeLessThanOrEqual(WIDTH);
-    // The leader starts at the dot it belongs to, wherever that ended up.
-    expect(Number(group.querySelector('.vpress-annotation__leader').getAttribute('y1'))).toBe(0);
+    expect(Array.from(group.querySelectorAll('[data-annotation-id]')).map((n) => n.getAttribute('data-annotation-id'))).toEqual(['a2']);
+  });
+
+  it('a story-only note is drawn hidden on a public chart and shown in the editor', () => {
+    const notes = [
+      { id: 'a1', type: 'point', x: 'Oct', y: 500, label: 'Solo en un paso', storyOnly: true },
+      { id: 'a2', type: 'point', x: 'Mar', y: 400, label: 'Siempre' }
+    ];
+    const pub = draw(notes, { opts: { hideStoryOnly: true } }).group;
+    const ed = draw(notes).group;
+
+    const state = (group) => Array.from(group.querySelectorAll('[data-annotation-id]')).map((n) => [
+      n.getAttribute('data-annotation-id'),
+      n.getAttribute('data-annotation-story-only'),
+      n.classList.contains('vpress-annotation--hidden')
+    ]);
+    expect(state(pub)).toEqual([['a1', 'true', true], ['a2', null, false]]);
+    expect(state(ed)).toEqual([['a1', 'true', false], ['a2', null, false]]);
   });
 
   it('every mark of every type stays within the plot, whatever the value', () => {
     const { group } = draw([
       { id: 'a1', type: 'line', axis: 'y', value: 99999999, label: 'L' },
-      { id: 'a2', type: 'point', x: 'Ene', y: -99999, label: 'P' },
+      { id: 'a2', type: 'point', x: 'Ene', y: 200, label: 'P' },
       { id: 'a3', type: 'range', axis: 'y', from: -99999, to: 99999999, label: 'R' }
     ]);
 

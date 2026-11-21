@@ -126,6 +126,17 @@ describe('storyQueryKey', () => {
 });
 
 describe('applyAnnotationClasses', () => {
+  it('keeps a story-only note hidden unless the step names it', () => {
+    const svg = chart(['a1', 'a2']);
+    svg.querySelector('[data-annotation-id="a1"]').setAttribute('data-annotation-story-only', 'true');
+
+    applyAnnotationClasses(svg, normalizeStoryOverrides({}));
+    expect(classesOf(svg).map((a) => a.hidden)).toEqual([true, false]);
+
+    applyAnnotationClasses(svg, normalizeStoryOverrides({ show: ['a1'] }));
+    expect(classesOf(svg).map((a) => a.hidden)).toEqual([false, true]);
+  });
+
   it('shows everything when the step names no allow-list', () => {
     const svg = chart(['a1', 'a2']);
     const found = applyAnnotationClasses(svg, normalizeStoryOverrides({}));

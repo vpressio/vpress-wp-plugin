@@ -42,6 +42,20 @@ final class ChartAnnotationsTest extends TestCase {
 		$this->assertSame( self::valid_set(), vpress_sanitize_annotations( self::valid_set() ) );
 	}
 
+	public function test_a_story_only_note_keeps_its_flag_and_nothing_else_does(): void {
+		$clean = vpress_sanitize_annotations(
+			array(
+				array( 'id' => 'a1', 'type' => 'point', 'x' => 'Oct', 'y' => 1, 'storyOnly' => true ),
+				array( 'id' => 'a2', 'type' => 'point', 'x' => 'Oct', 'y' => 1, 'storyOnly' => false ),
+				array( 'id' => 'a3', 'type' => 'point', 'x' => 'Oct', 'y' => 1, 'storyOnly' => 'yes' ),
+			)
+		);
+
+		$this->assertTrue( $clean[0]['storyOnly'] );
+		$this->assertArrayNotHasKey( 'storyOnly', $clean[1], 'absent is the default: shown everywhere' );
+		$this->assertArrayNotHasKey( 'storyOnly', $clean[2], 'only a real true counts' );
+	}
+
 	public function test_a_raw_hex_colour_is_dropped_to_the_default(): void {
 		$clean = vpress_sanitize_annotations(
 			array( array( 'id' => 'a1', 'type' => 'line', 'axis' => 'y', 'value' => 10, 'color' => '#ff0000' ) )

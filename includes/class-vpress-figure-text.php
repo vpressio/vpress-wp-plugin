@@ -444,6 +444,10 @@ function vpress_figure_alt_annotations( array $values, array $rows, array $x, ar
 
 	$parts = array();
 	foreach ( $annotations as $annotation ) {
+		// Not drawn outside a story, so not described either.
+		if ( true === ( $annotation['storyOnly'] ?? null ) ) {
+			continue;
+		}
 		$label = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( (string) ( $annotation['label'] ?? '' ) ) ) );
 		if ( '' === $label ) {
 			continue;
