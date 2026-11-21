@@ -233,6 +233,25 @@ describe('dataset card provenance', () => {
     expect(body).not.toHaveProperty('source_url');
   });
 
+  it('refuses a licence longer than the column holds, and says where the rest goes', async () => {
+    const w = card();
+    await openDialog(w);
+
+    w.vm.editedSource = { ...w.vm.editedSource, license: 'x'.repeat(255) };
+    await w.vm.$nextTick();
+    expect(w.vm.licenseError).toBe('');
+
+    w.vm.editedSource = { ...w.vm.editedSource, license: 'x'.repeat(256) };
+    await w.vm.$nextTick();
+    expect(w.vm.licenseError).toContain('255');
+    expect(w.vm.licenseError).toContain('Notas');
+    expect(dialogField('[data-test="source-save"]').attributes('disabled')).toBeDefined();
+
+    await w.vm.saveSource();
+    await flushPromises();
+    expect(api.dataset.update).not.toHaveBeenCalled();
+  });
+
   it('refuses to save an impossible date', async () => {
     const w = card();
     await openDialog(w);

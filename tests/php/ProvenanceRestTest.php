@@ -71,10 +71,24 @@ final class ProvenanceRestTest extends TestCase {
 		$this->assertArrayNotHasKey( 'source_url', $data );
 	}
 
-	public function test_licence_is_capped_to_the_column_width(): void {
-		$this->update( array( 'license' => str_repeat( 'x', 80 ) ) );
+	public function test_a_licence_up_to_255_characters_is_stored_whole(): void {
+		// Characters, not bytes: an accented licence is not cut short either.
+		$licence = str_repeat( 'é', 255 );
 
-		$this->assertSame( 64, mb_strlen( $this->written()['license'] ) );
+		$this->update( array( 'license' => $licence ) );
+
+		$this->assertSame( $licence, $this->written()['license'] );
+	}
+
+	public function test_a_longer_licence_is_refused_not_cut(): void {
+		// It used to be cut to 64 characters with a 200, and readers saw "…United Nations, reusab".
+		$result = $this->update( array( 'license' => str_repeat( 'x', 256 ), 'source_name' => 'INEGI' ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'vpress_license_too_long', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+		$this->assertStringContainsString( '255', $result->get_error_message() );
+		$this->assertSame( array(), $this->wpdb->writes, 'nothing is written, the source name included' );
 	}
 
 	public function test_source_url_is_url_sanitised_for_uploaded_datasets(): void {

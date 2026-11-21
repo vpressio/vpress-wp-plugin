@@ -69,7 +69,7 @@ class Vpress_Activator {
 			last_refreshed_at DATETIME NULL,
 			last_refresh_error TEXT NULL,
 			source_name TINYTEXT NULL,
-			license VARCHAR(64) NULL,
+			license VARCHAR(255) NULL,
 			retrieved_at DATE NULL,
 			source_notes TEXT NULL,
 			owner_id MEDIUMINT(9) NOT NULL,

@@ -48,8 +48,9 @@ define( 'VPRESS_VERSION', '0.3.0' );
  *
  * 1 was the implicit pre-0.3.0 schema (never stamped as a counter).
  * 2 adds the live-source columns and the provenance columns.
+ * 3 widens `license` from 64 to 255 characters (dbDelta alters the column).
  */
-define( 'VPRESS_DB_VERSION', '2' );
+define( 'VPRESS_DB_VERSION', '3' );
 
 /**
  * Absolute path to the main plugin file (used for plugins_url()).

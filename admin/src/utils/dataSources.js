@@ -87,9 +87,12 @@ export function relativeTime(mysqlUtc, now = Date.now()) {
 
 /**
  * Suggested licences for the combobox. Free text is allowed: the field is a
- * v-combobox, and the server only trims and caps the value.
+ * v-combobox, and the server trims it and refuses one longer than the column.
  */
 export const LICENSE_SUGGESTIONS = ['CC0-1.0', 'CC-BY-4.0', 'ODbL-1.0', 'Public domain', 'Otra'];
+
+/** Characters the server stores for a licence (VPRESS_LICENSE_MAX_LENGTH). */
+export const LICENSE_MAX_LENGTH = 255;
 
 /** Whether a value is '' or a real YYYY-MM-DD calendar date (the server re-checks). */
 export function isProvenanceDate(value) {

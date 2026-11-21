@@ -417,6 +417,9 @@ function vpress_create_dataset( $request ) {
   }
 }
 
+/** Characters the dataset licence column holds (`license VARCHAR(255)`). */
+const VPRESS_LICENSE_MAX_LENGTH = 255;
+
 /**
  * A `Y-m-d` calendar date, or null for an empty value.
  *
@@ -458,7 +461,17 @@ function vpress_dataset_provenance_input( $request, int $id ) {
   }
   $license = $request->get_param( 'license' );
   if ( null !== $license ) {
-    $fields['license'] = mb_substr( sanitize_text_field( (string) $license ), 0, 64 );
+    $license = sanitize_text_field( (string) $license );
+    // Refused, never cut: a cut licence reads as the whole licence under every chart.
+    if ( mb_strlen( $license ) > VPRESS_LICENSE_MAX_LENGTH ) {
+      return new WP_Error(
+        'vpress_license_too_long',
+        /* translators: %d: maximum number of characters. */
+        sprintf( __( 'The licence can be at most %d characters. Put the full terms in the source notes.', 'vpress' ), VPRESS_LICENSE_MAX_LENGTH ),
+        array( 'status' => 400 )
+      );
+    }
+    $fields['license'] = $license;
   }
   $date = $request->get_param( 'retrieved_at' );
   if ( null !== $date ) {
