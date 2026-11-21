@@ -5,8 +5,10 @@
 // The server already printed the chart, its description, its data table and
 // every step's prose in document order (blocks/story/render.php); with
 // scripting off that is the whole story, read top to bottom. What this adds
-// is: which step is active, what the chart emphasises while it is, and a
-// polite announcement of the change for a reader who is not looking at it.
+// is: which step is active, what the chart emphasises while it is, the
+// description, table and download of the data a step shows when it changes
+// the data, and a polite announcement of the change for a reader who is not
+// looking at it.
 //
 // Deliberately NOT the WordPress Interactivity API, which is present in this
 // WordPress and would have worked. The embed is a Vue app; Interactivity is
@@ -19,6 +21,10 @@ const STORY_SELECTOR = '[data-vpress-story]';
 const STEP_SELECTOR = '[data-vpress-step]';
 const STATUS_SELECTOR = '[data-vpress-story-status]';
 const FIGURE_SELECTOR = '[data-vpress-chart]';
+const FIGURE_STATE_SELECTOR = 'template[data-vpress-step-figure]';
+const ALT_SELECTOR = '.vpress-figure__alt';
+const TABLE_SELECTOR = '.vpress-figure__data';
+const EXPORT_SELECTOR = '.vpress-figure__export';
 
 /** Class on the step the reader is on. */
 export const ACTIVE_STEP_CLASS = 'is-active';
@@ -101,6 +107,93 @@ function attachDescription(figure) {
 }
 
 /**
+ * What the figure says about its data, as the server printed it for the saved
+ * chart: the description, the "View data" table (the node itself, so it can
+ * be put back) and the JSON download.
+ */
+function savedFigureData(figure) {
+  const alt = figure.querySelector(ALT_SELECTOR);
+  const link = figure.querySelector(EXPORT_SELECTOR);
+  return {
+    alt: alt ? alt.textContent : null,
+    table: figure.querySelector(TABLE_SELECTOR),
+    href: link ? link.getAttribute('href') : null
+  };
+}
+
+/**
+ * What the figure says about the data a step shows, when the step changes
+ * the data: the server printed it into the step as an inert <template>
+ * (vpress_story_step_figure_html()). Null for a step that changes no data.
+ */
+function stepFigureData(step, overrides) {
+  const template = step.querySelector(FIGURE_STATE_SELECTOR);
+  if (!template || !template.content) return null;
+  const alt = template.content.querySelector('[data-vpress-step-alt]');
+  const table = template.content.querySelector(TABLE_SELECTOR);
+  return {
+    alt: alt ? alt.textContent : '',
+    table: table ? table.cloneNode(true) : null,
+    token: typeof overrides.token === 'string' ? overrides.token : ''
+  };
+}
+
+/** The export URL with the step's token, keeping whatever query it had. */
+function withStep(href, token, doc) {
+  try {
+    const url = new URL(href, doc.baseURI);
+    url.searchParams.set('story_step', token);
+    return url.toString();
+  } catch {
+    return href;
+  }
+}
+
+/**
+ * Put `next` where the figure's data table goes, replacing the one there.
+ *
+ * A reader who opened "View data" keeps it open, and one whose focus was in
+ * it keeps focus on its summary, so a step change never closes or loses what
+ * they were reading.
+ */
+function swapTable(figure, next) {
+  const current = figure.querySelector(TABLE_SELECTOR);
+  if (current === next) return;
+  const doc = figure.ownerDocument;
+  const open = Boolean(current && current.hasAttribute('open'));
+  const focused = Boolean(current && doc.activeElement && current.contains(doc.activeElement));
+  if (current) current.remove();
+  if (!next) return;
+  next.toggleAttribute('open', open);
+  // Where the server prints it: after the description, else after the chart.
+  const anchor = figure.querySelector(ALT_SELECTOR) || figure.querySelector('.vpress-figure__chart');
+  if (anchor) anchor.after(next);
+  else figure.prepend(next);
+  if (focused) {
+    const summary = next.querySelector('summary');
+    if (summary) summary.focus();
+  }
+}
+
+/**
+ * Make the figure's description, table and download say what `state` shows,
+ * or what the saved chart shows when `state` is null.
+ */
+function showFigureData(figure, saved, state) {
+  const alt = figure.querySelector(ALT_SELECTOR);
+  const text = state ? state.alt : saved.alt;
+  if (alt && text !== null && alt.textContent !== text) alt.textContent = text;
+
+  swapTable(figure, state ? state.table : saved.table);
+
+  const link = figure.querySelector(EXPORT_SELECTOR);
+  if (link && saved.href) {
+    const href = state && state.token ? withStep(saved.href, state.token, figure.ownerDocument) : saved.href;
+    if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+  }
+}
+
+/**
  * Of the steps currently intersecting the observer's band, the one whose
  * middle is nearest the viewport's.
  *
@@ -153,6 +246,8 @@ function initStory(story, lookup) {
   const handle = figure && typeof lookup === 'function' ? lookup(figure) : null;
   const status = story.querySelector(STATUS_SELECTOR);
   const description = figure ? attachDescription(figure) : null;
+  // Read before the first step is applied: this is the saved chart's.
+  const saved = figure ? savedFigureData(figure) : null;
 
   let active = -1;
 
@@ -174,6 +269,8 @@ function initStory(story, lookup) {
       if (i === index) node.setAttribute('aria-current', 'step');
       else node.removeAttribute('aria-current');
     });
+
+    if (saved) showFigureData(figure, saved, stepFigureData(step, overrides));
 
     if (handle && typeof handle.applyStoryState === 'function') {
       // A broken step must not take the rest of the story with it.

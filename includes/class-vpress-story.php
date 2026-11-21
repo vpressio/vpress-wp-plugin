@@ -363,9 +363,103 @@ function vpress_story_step_html( array $attributes, string $wrapper_attributes =
 		// esc_html() would print the tags instead of applying them.
 		$html .= '<div class="vpress-story__text">' . wp_kses_post( $text ) . '</div>';
 	}
+	$html .= vpress_story_step_figure_html( $chart_id, $overrides );
 
 	$html .= '</div>';
 	return $html;
+}
+
+/**
+ * What the figure says about its data while this step is active.
+ *
+ * The figure's description and "View data" table are printed once, for the
+ * saved chart. A step that filters the chart or draws it as another type
+ * shows other data, so it carries its own description and table, inside an
+ * inert <template>: nothing reads or shows it until `admin/src/story.js`
+ * swaps it into the figure as the step becomes active. A step that changes
+ * no data prints nothing; the saved figure already describes it.
+ *
+ * The description is always the generated one. The author's own description
+ * of the chart describes the saved chart, and in a step that changes the data
+ * it would be wrong in exactly the way the generated text was before this.
+ * It names only the notes the step shows, and the table is captioned with the
+ * step's title when it has one. A step whose query fails gets an empty
+ * description and no table rather than the saved chart's, which would
+ * describe data the step does not show.
+ *
+ * @param int   $chart_id  The parent story's chart.
+ * @param array $overrides Step state from vpress_story_overrides().
+ * @return string `<template>…</template>`, escaped, or ''.
+ */
+function vpress_story_step_figure_html( int $chart_id, array $overrides ): string {
+	$step = array(
+		'filters'   => $overrides['filters'] ?? array(),
+		'chartType' => $overrides['chartType'] ?? '',
+	);
+	if ( ! $step['filters'] && '' === $step['chartType'] ) {
+		return '';
+	}
+	// The same visibility gate as the figure: a private chart's rows never reach a visitor.
+	$chart = $chart_id > 0 && function_exists( 'vpress_figure_rows' ) ? vpress_get_public_chart( $chart_id ) : null;
+	if ( ! $chart ) {
+		return '';
+	}
+
+	$config                = vpress_story_apply_step( vpress_figure_config( $chart ), $step );
+	$config['annotations'] = vpress_story_step_annotations( $config['annotations'] ?? array(), $overrides );
+
+	$stepped        = clone $chart;
+	$stepped->value = (string) wp_json_encode( $config );
+	if ( isset( $overrides['title'] ) && '' !== $overrides['title'] ) {
+		$stepped->title = $overrides['title'];
+	}
+
+	$alt   = '';
+	$table = '';
+	$rows  = vpress_figure_rows( $stepped );
+	if ( is_array( $rows ) ) {
+		$alt   = (string) apply_filters( 'vpress_figure_alt_text', vpress_figure_alt_text( $stepped, $rows ), $stepped, $rows );
+		$table = vpress_figure_data_table( $stepped, $rows );
+	}
+
+	return '<template class="vpress-story__figure-state" data-vpress-step-figure="">'
+		. '<p data-vpress-step-alt="">' . esc_html( $alt ) . '</p>'
+		. $table
+		. '</template>';
+}
+
+/**
+ * The chart's notes as a step shows them.
+ *
+ * The rule applyAnnotationClasses() applies in the browser: with a `show`
+ * list, exactly the notes it names; without one, the chart as drawn, where a
+ * story-only note stays out; `hide` wins either way. A kept note loses its
+ * story-only flag, because in this step it is on the chart.
+ *
+ * @param mixed $annotations The config's `annotations`.
+ * @param array $overrides   Step state from vpress_story_overrides().
+ * @return array
+ */
+function vpress_story_step_annotations( $annotations, array $overrides ): array {
+	if ( ! is_array( $annotations ) ) {
+		return array();
+	}
+	$show = $overrides['show'] ?? null;
+	$hide = $overrides['hide'] ?? array();
+	$kept = array();
+	foreach ( $annotations as $note ) {
+		if ( ! is_array( $note ) ) {
+			continue;
+		}
+		$id      = strtolower( trim( (string) ( $note['id'] ?? '' ) ) );
+		$visible = null === $show ? true !== ( $note['storyOnly'] ?? null ) : in_array( $id, $show, true );
+		if ( ! $visible || in_array( $id, $hide, true ) ) {
+			continue;
+		}
+		unset( $note['storyOnly'] );
+		$kept[] = $note;
+	}
+	return $kept;
 }
 
 /**

@@ -667,14 +667,30 @@ function vpress_query_chart_data( $request ) {
  * The public JSON export of a chart: its saved config, the dataset's
  * provenance and the rows it plots (the same rows as the figure's table).
  *
- * @param int $chart_id Chart id.
+ * With a story step's signed token (the one its markup carries), the export
+ * is what that step shows: the config with the step's filters and chart type
+ * folded in, the rows it plots, and the step itself under `story_step`.
+ *
+ * @param int    $chart_id   Chart id.
+ * @param string $story_step Optional step token; '' for the saved chart.
  * @return array|WP_Error 404 when the visitor may not see the chart (same
- *                        rule and answer as the figure and the chart page).
+ *                        rule and answer as the figure and the chart page),
+ *                        403 for a token that is not this chart's.
  */
-function vpress_chart_export_payload( int $chart_id ) {
+function vpress_chart_export_payload( int $chart_id, string $story_step = '' ) {
 	$chart = vpress_get_public_chart( $chart_id );
 	if ( ! $chart ) {
 		return new WP_Error( 'vpress_chart_not_found', __( 'Chart not found.', 'vpress' ), array( 'status' => 404 ) );
+	}
+
+	$step = null;
+	if ( '' !== $story_step ) {
+		$step = vpress_story_step_from_token( $story_step, $chart_id );
+		if ( is_wp_error( $step ) ) {
+			return $step;
+		}
+		$chart        = clone $chart;
+		$chart->value = (string) wp_json_encode( vpress_story_apply_step( vpress_figure_config( $chart ), $step ) );
 	}
 
 	$rows = vpress_figure_rows( $chart );
@@ -709,7 +725,7 @@ function vpress_chart_export_payload( int $chart_id ) {
 		),
 		'rows'         => array_values( $rows ),
 		'generated_at' => gmdate( 'Y-m-d\TH:i:s\Z' ),
-	);
+	) + ( null === $step ? array() : array( 'story_step' => $step ) );
 }
 
 /**
@@ -720,7 +736,8 @@ function vpress_chart_export_payload( int $chart_id ) {
  */
 function vpress_export_chart( $request ) {
 	$chart_id = (int) $request->get_param( 'id' );
-	$payload  = vpress_chart_export_payload( $chart_id );
+	$step     = $request->get_param( 'story_step' );
+	$payload  = vpress_chart_export_payload( $chart_id, is_string( $step ) ? $step : '' );
 	if ( is_wp_error( $payload ) ) {
 		return $payload;
 	}

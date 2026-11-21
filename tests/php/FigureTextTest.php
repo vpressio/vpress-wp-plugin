@@ -152,6 +152,17 @@ final class FigureTextTest extends TestCase {
 		);
 	}
 
+	public function test_bars_with_one_category_name_it_once(): void {
+		// What a story step filtered to one state draws.
+		$rows = array( array( 'estado' => 'Sonora', 'ventas' => '9000' ) );
+
+		$this->assertSame(
+			'Bar chart of Ventas by Estado, one category: Sonora (9,000).',
+			vpress_figure_alt_text( self::chart( self::bars() ), $rows ),
+			'not "Highest: Sonora; lowest: Sonora"'
+		);
+	}
+
 	public function test_chart_1_alt_text_combines_the_series_per_category(): void {
 		$chart = (object) array( 'id' => '1', 'dataset_id' => '2', 'title' => null, 'value' => VpressFixtures::CHART_1_VALUE );
 
@@ -336,7 +347,7 @@ final class FigureTextTest extends TestCase {
 	public function test_alt_text_is_plain_text_that_the_figure_escapes(): void {
 		$rows = array( array( 'estado' => '<b>Jalisco</b>', 'ventas' => '5' ) );
 
-		$this->assertStringContainsString( 'Highest: <b>Jalisco</b> (5)', vpress_figure_alt_text( self::chart( self::bars() ), $rows ), 'raw here; escaped on output' );
+		$this->assertStringContainsString( 'one category: <b>Jalisco</b> (5)', vpress_figure_alt_text( self::chart( self::bars() ), $rows ), 'raw here; escaped on output' );
 	}
 
 	// --- annotations in the alt text ---------------------------------------
