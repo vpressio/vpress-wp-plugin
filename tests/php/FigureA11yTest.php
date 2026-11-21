@@ -127,4 +127,55 @@ final class FigureA11yTest extends TestCase {
 		$this->assertStringContainsString( 'id="vpress-figure-1-desc">No data available for this chart.</p>', $html );
 		$this->assertStringNotContainsString( '<details', $html );
 	}
+
+	/* ---------------------------------------- the author's own description */
+
+	/** Chart #1 as setUp() seeds it, plus a description (FakeWpdb answers with the first matching route). */
+	private function chart_with_description( string $description ): void {
+		$this->wpdb      = new FakeWpdb();
+		$GLOBALS['wpdb'] = $this->wpdb;
+		$this->wpdb->on( '/vpresscore_charts WHERE id = 1$/', (object) array( 'id' => '1', 'dataset_id' => '2', 'title' => null, 'description' => $description, 'permissions' => 'public', 'value' => VpressFixtures::CHART_1_VALUE ) );
+		$this->wpdb->on( '/vpresscore_datasets WHERE id = 2$/', (object) array( 'slug' => VpressFixtures::DATASET_SLUG, 'source' => null ) );
+		$this->wpdb->on( '/^SHOW COLUMNS FROM `vpress_vpress_test_ventas`$/', VpressFixtures::real_columns() );
+		$this->wpdb->on( '/^SELECT .* FROM `vpress_vpress_test_ventas` as f1/', json_decode( file_get_contents( __DIR__ . '/fixtures/chart-1-rows.json' ), true ) );
+	}
+
+	public function test_the_authors_description_is_the_text_alternative(): void {
+		$this->chart_with_description( 'Veracruz sells the most, three times Nuevo León.' );
+
+		$html = vpress_render_figure( 1 );
+
+		$this->assertStringContainsString( 'id="vpress-figure-1-desc">Veracruz sells the most, three times Nuevo León.</p>', $html );
+		$this->assertStringNotContainsString( self::CHART_1_ALT, $html, 'the author corrects the generated text, not appends to it' );
+		$this->assertStringContainsString( 'aria-describedby="vpress-figure-1-desc"', $html );
+		$this->assertStringContainsString( '<details class="vpress-figure__data">', $html, 'the data table stays' );
+	}
+
+	public function test_the_authors_description_is_read_as_plain_text(): void {
+		$this->chart_with_description( "  <b>Veracruz</b> leads.\n\n<script>x()</script>Then   Jalisco. " );
+
+		$html = vpress_render_figure( 1 );
+
+		$this->assertStringContainsString( 'id="vpress-figure-1-desc">Veracruz leads. Then Jalisco.</p>', $html );
+	}
+
+	public function test_a_blank_description_keeps_the_generated_one(): void {
+		$this->chart_with_description( " \n\t " );
+
+		$html = vpress_render_figure( 1 );
+
+		$this->assertStringContainsString( 'id="vpress-figure-1-desc">' . self::CHART_1_ALT . '</p>', $html );
+	}
+
+	public function test_the_authors_description_survives_a_failed_query(): void {
+		file_put_contents( $GLOBALS['vpress_test_error_log'], '' );
+		$this->chart_with_description( 'Veracruz sells the most.' );
+		$this->wpdb->fail_on( '/^SELECT f1\./', 'Table is marked as crashed' );
+
+		$html = vpress_render_figure( 1 );
+
+		$this->assertStringContainsString( 'aria-describedby="vpress-figure-1-desc"', $html );
+		$this->assertStringContainsString( 'id="vpress-figure-1-desc">Veracruz sells the most.</p>', $html );
+		$this->assertStringNotContainsString( '<details', $html, 'no rows, no table' );
+	}
 }
