@@ -233,6 +233,37 @@ describe('dataset card provenance', () => {
     expect(body).not.toHaveProperty('source_url');
   });
 
+  it('names the date for what it is: the day the data was downloaded', async () => {
+    // It is stored as retrieved_at and printed "Retrieved {date}" under the chart;
+    // "Fecha de los datos" invited the date the data describes instead.
+    const w = card();
+    await openDialog(w);
+
+    const field = dialogField('[data-test="source-date"]');
+    expect(field.find('label').text()).toBe('Fecha de consulta');
+    expect(field.text()).toContain('El día que descargaste los datos, no la fecha que describen.');
+    expect(field.text()).not.toContain('Fecha de los datos');
+  });
+
+  it('refuses a licence longer than the column holds, and says where the rest goes', async () => {
+    const w = card();
+    await openDialog(w);
+
+    w.vm.editedSource = { ...w.vm.editedSource, license: 'x'.repeat(255) };
+    await w.vm.$nextTick();
+    expect(w.vm.licenseError).toBe('');
+
+    w.vm.editedSource = { ...w.vm.editedSource, license: 'x'.repeat(256) };
+    await w.vm.$nextTick();
+    expect(w.vm.licenseError).toContain('255');
+    expect(w.vm.licenseError).toContain('Notas');
+    expect(dialogField('[data-test="source-save"]').attributes('disabled')).toBeDefined();
+
+    await w.vm.saveSource();
+    await flushPromises();
+    expect(api.dataset.update).not.toHaveBeenCalled();
+  });
+
   it('refuses to save an impossible date', async () => {
     const w = card();
     await openDialog(w);

@@ -392,3 +392,147 @@ describe('stepNearestMiddle', () => {
     expect(stepNearestMiddle([a], new Set([a]), { document: doc })).toBe(0);
   });
 });
+
+describe('the figure follows a step that changes the data', () => {
+  const EXPORT = 'http://example.test/wp-json/vpress/v1/chart/1/export.json';
+  const JALISCO = `${'7b7d'}.${'a'.repeat(64)}`;
+  const HEATMAP = `${'7b7e'}.${'b'.repeat(64)}`;
+
+  const table = (...cells) =>
+    '<details class="vpress-figure__data"><summary>View data</summary><table><tbody>' +
+    cells.map((cell) => `<tr><td>${cell}</td></tr>`).join('') +
+    '</tbody></table></details>';
+
+  /** What vpress_story_step_figure_html() prints inside a step. */
+  const figureState = (alt, tableHtml = '') =>
+    '<template class="vpress-story__figure-state" data-vpress-step-figure="">' +
+    `<p data-vpress-step-alt="">${alt}</p>${tableHtml}</template>`;
+
+  const step = (heading, overrides, inner = '') =>
+    `<div class="vpress-story__step" data-vpress-step='${JSON.stringify(overrides)}'>` +
+    `<h3 class="vpress-story__heading">${heading}</h3>${inner}</div>`;
+
+  /**
+   * The saved chart's figure (8 states), then three steps: one that changes
+   * no data, one filtered to Jalisco and one whose query failed server-side.
+   */
+  function dataStory(first = step('Todos', {}), { wire = true } = {}) {
+    document.body.innerHTML =
+      '<section class="vpress-story" data-vpress-story="">' +
+      '<div class="vpress-story__figure">' +
+      '<p class="vpress-story__now" data-vpress-story-status role="status" aria-live="polite">Todos</p>' +
+      '<figure class="vpress-figure" id="vpress-figure-1" data-vpress-chart="1">' +
+      '<div class="vpress-figure__chart" role="group" aria-describedby="vpress-figure-1-desc"></div>' +
+      '<p class="vpress-figure__alt screen-reader-text" id="vpress-figure-1-desc">Bar chart of 8 states.</p>' +
+      table('Sonora', 'Jalisco') +
+      `<footer class="vpress-figure__source">Source: INEGI · <a class="vpress-figure__export" href="${EXPORT}">Download data (JSON)</a></footer>` +
+      '<figcaption class="vpress-figure__caption">Ventas</figcaption>' +
+      '</figure></div>' +
+      '<div class="vpress-story__steps">' +
+      first +
+      step('Solo Jalisco', { filters: [{ slug: 'estado', type: 'ordinal', value: ['Jalisco'] }], token: JALISCO }, figureState('Bar chart of Jalisco.', table('Jalisco'))) +
+      step('Como mapa de calor', { chartType: 'heatmap', token: HEATMAP }, figureState('')) +
+      '</div></section>';
+    return wire ? initStories(document, handleFor)[0] : null;
+  }
+
+  const figure = () => document.querySelector('.vpress-figure');
+  const alt = () => document.getElementById('vpress-figure-1-desc').textContent;
+  const tables = () => figure().querySelectorAll('.vpress-figure__data');
+  const cells = () => Array.from(figure().querySelectorAll('.vpress-figure__data td')).map((td) => td.textContent);
+  const exportHref = () => document.querySelector('.vpress-figure__export').getAttribute('href');
+
+  it('describes the data the active step shows, and the saved chart again on a step that changes none', () => {
+    const controller = dataStory();
+    expect(alt()).toBe('Bar chart of 8 states.');
+
+    controller.activate(1);
+    expect(alt()).toBe('Bar chart of Jalisco.');
+    expect(tables()).toHaveLength(1);
+    expect(cells()).toEqual(['Jalisco']);
+
+    controller.activate(0);
+    expect(alt()).toBe('Bar chart of 8 states.');
+    expect(tables()).toHaveLength(1);
+    expect(cells()).toEqual(['Sonora', 'Jalisco']);
+  });
+
+  it('points the data download at the active step, and back at the saved chart', () => {
+    const controller = dataStory();
+
+    controller.activate(1);
+    const url = new URL(exportHref());
+    expect(url.origin + url.pathname).toBe(EXPORT);
+    expect(url.searchParams.get('story_step')).toBe(JALISCO);
+
+    controller.activate(0);
+    expect(exportHref()).toBe(EXPORT);
+  });
+
+  it('keeps a download link that already has a query string working', () => {
+    dataStory(undefined, { wire: false });
+    // Plain permalinks, or an editor's nonce.
+    document.querySelector('.vpress-figure__export').setAttribute('href', `${EXPORT}?_wpnonce=abc`);
+    initStories(document, handleFor)[0].activate(1);
+
+    const url = new URL(exportHref());
+    expect(url.searchParams.get('_wpnonce')).toBe('abc');
+    expect(url.searchParams.get('story_step')).toBe(JALISCO);
+  });
+
+  it('says nothing about data a step could not load, rather than the saved chart', () => {
+    const controller = dataStory();
+
+    controller.activate(2);
+    expect(alt()).toBe('');
+    expect(tables()).toHaveLength(0);
+
+    controller.activate(0);
+    expect(alt()).toBe('Bar chart of 8 states.');
+    // Back where the server put it: after the description, before the source line.
+    const order = Array.from(figure().children).map((node) => node.className.split(' ')[0]);
+    expect(order).toEqual([
+      'vpress-figure__chart',
+      'vpress-figure__alt',
+      'vpress-figure__data',
+      'vpress-figure__source',
+      'vpress-story__figure-desc',
+      'vpress-figure__caption'
+    ]);
+  });
+
+  it('keeps the data table open across steps when the reader opened it', () => {
+    const controller = dataStory();
+    tables()[0].setAttribute('open', '');
+
+    controller.activate(1);
+    expect(tables()[0].hasAttribute('open')).toBe(true);
+
+    tables()[0].removeAttribute('open');
+    controller.activate(0);
+    expect(tables()[0].hasAttribute('open')).toBe(false);
+  });
+
+  it('leaves the server markup alone at rest when the first step changes no data', () => {
+    dataStory(undefined, { wire: false });
+    const before = document.querySelector('.vpress-figure__data');
+
+    initStories(document, handleFor);
+
+    expect(document.querySelector('.vpress-figure__data')).toBe(before);
+    expect(exportHref()).toBe(EXPORT);
+  });
+
+  it('describes a story that opens on a filtered step from the start', () => {
+    dataStory(step('Solo Jalisco', { filters: [], token: JALISCO }, figureState('Bar chart of Jalisco.', table('Jalisco'))));
+
+    expect(alt()).toBe('Bar chart of Jalisco.');
+    expect(cells()).toEqual(['Jalisco']);
+  });
+
+  it('leaves the step templates inert, in the steps', () => {
+    dataStory();
+    expect(figure().querySelectorAll('template')).toHaveLength(0);
+    expect(document.querySelectorAll('.vpress-story__step template[data-vpress-step-figure]')).toHaveLength(2);
+  });
+});

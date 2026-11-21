@@ -275,6 +275,7 @@
                   label="Licencia"
                   density="compact"
                   variant="outlined"
+                  :error-messages="licenseError"
                   hide-details="auto"
                   data-test="source-license"
                 />
@@ -282,11 +283,13 @@
               <v-col cols="12" md="6">
                 <v-text-field
                   v-model="editedSource.retrieved_at"
-                  label="Fecha de los datos"
+                  label="Fecha de consulta"
                   type="date"
                   placeholder="AAAA-MM-DD"
                   density="compact"
                   variant="outlined"
+                  hint="El día que descargaste los datos, no la fecha que describen."
+                  persistent-hint
                   :error-messages="dateError"
                   hide-details="auto"
                   data-test="source-date"
@@ -317,7 +320,7 @@
         <v-card-actions>
           <v-spacer></v-spacer>
           <v-btn color="primary" variant="text" @click="dialogSource = false">Cancelar</v-btn>
-          <v-btn color="primary" :disabled="!!dateError" data-test="source-save" @click="saveSource">
+          <v-btn color="primary" :disabled="!!dateError || !!licenseError" data-test="source-save" @click="saveSource">
             Guardar
           </v-btn>
         </v-card-actions>
@@ -363,6 +366,7 @@ import api from '../utils/axios.js';
 import { loaderMixin } from '../mixins/index.js';
 import { useNotificationsStore } from '../store/index.js';
 import {
+  LICENSE_MAX_LENGTH,
   LICENSE_SUGGESTIONS,
   intervalLabel,
   isProvenanceDate,
@@ -460,6 +464,12 @@ export default {
     dateError() {
       return isProvenanceDate(this.editedSource.retrieved_at) ? '' : 'Usa el formato AAAA-MM-DD.';
     },
+    licenseError() {
+      const license = String(this.editedSource.license || '').trim();
+      return license.length > LICENSE_MAX_LENGTH
+        ? `La licencia admite hasta ${LICENSE_MAX_LENGTH} caracteres; pon los términos completos en Notas.`
+        : '';
+    },
     sourcePreview() {
       return provenanceLine({ ...this.provenance, ...this.freshness });
     },
@@ -551,7 +561,7 @@ export default {
      * including anything the editor is part-way through typing.
      */
     async saveSource() {
-      if (this.dateError) return;
+      if (this.dateError || this.licenseError) return;
       const source = { ...this.editedSource };
       const body = {
         id: parseInt(this.dataset.id),

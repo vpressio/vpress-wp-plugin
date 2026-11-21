@@ -11,8 +11,11 @@ define( 'ARRAY_A', 'ARRAY_A' );
 define( 'WP_DEBUG', true );
 define( 'VPRESS_VERSION', '0.2.0-test' );
 // The schema counter is independent of the release version, so it is the real
-// one: the upgrade path is only meaningful when tested at its true value.
-define( 'VPRESS_DB_VERSION', '2' );
+// one: the upgrade path is only meaningful when tested at its true value. Read
+// from vpress.php rather than copied, so a schema bump cannot leave it behind.
+preg_match( "/define\(\s*'VPRESS_DB_VERSION',\s*'([^']+)'\s*\)/", (string) file_get_contents( dirname( __DIR__, 2 ) . '/vpress.php' ), $vpress_db_version );
+define( 'VPRESS_DB_VERSION', $vpress_db_version[1] );
+unset( $vpress_db_version );
 define( 'VPRESS_PLUGIN_FILE', '/srv/wp-content/plugins/vpress/vpress.php' );
 
 // error_log() goes to a file the tests can read, never to the console.

@@ -97,7 +97,7 @@ final class FigureA11yTest extends TestCase {
 
 		$html = vpress_render_figure( 1 );
 
-		$this->assertStringContainsString( 'Highest: &lt;b&gt;Jalisco&lt;/b&gt; (5)', $html );
+		$this->assertStringContainsString( 'one category: &lt;b&gt;Jalisco&lt;/b&gt; (5)', $html );
 		$this->assertStringNotContainsString( '<b>', $html );
 	}
 

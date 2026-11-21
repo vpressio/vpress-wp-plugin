@@ -36,12 +36,21 @@ final class SchemaUpgradeTest extends TestCase {
 		$this->assertStringContainsString( 'last_refresh_error TEXT NULL,', $sql );
 		// Provenance (M1): who published the data, under which licence, as of when.
 		$this->assertStringContainsString( 'source_name TINYTEXT NULL,', $sql );
-		$this->assertStringContainsString( 'license VARCHAR(64) NULL,', $sql );
+		// 255 characters: a licence line like "Free to reuse citing Banco de México" did not fit in 64.
+		$this->assertStringContainsString( 'license VARCHAR(255) NULL,', $sql );
 		$this->assertStringContainsString( 'retrieved_at DATE NULL,', $sql );
 		$this->assertStringContainsString( 'source_notes TEXT NULL,', $sql );
 		// dbDelta needs two spaces after PRIMARY KEY or it re-adds the key on every run.
 		$this->assertStringContainsString( 'PRIMARY KEY  (id)', $sql );
 		$this->assertSame( VPRESS_DB_VERSION, $GLOBALS['vpress_test_options']['vpress_db_version'] );
+	}
+
+	public function test_an_install_on_schema_2_upgrades_to_widen_the_licence(): void {
+		// Schema 2 has license VARCHAR(64); dbDelta widens it when the schema runs again.
+		$GLOBALS['vpress_test_options']['vpress_db_version'] = '2';
+
+		$this->assertTrue( vpress_maybe_upgrade_db() );
+		$this->assertCount( 1, preg_grep( '/license VARCHAR\(255\) NULL,/', $this->creates() ) );
 	}
 
 	public function test_upgrade_is_a_no_op_when_the_schema_version_matches(): void {

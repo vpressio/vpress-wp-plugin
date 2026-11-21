@@ -42,7 +42,7 @@ function vpress_figure_partial_suffix(): string {
 }
 
 /**
- * The per-request rows cache, by reference (keyed by chart id).
+ * The per-request rows cache, by reference (keyed by chart id and config).
  *
  * @return array
  */
@@ -94,7 +94,9 @@ function vpress_figure_title( $chart ): string {
  * quoted physical table from the dataset slug, and the strict
  * `vpress_run_chart_query()` against the table's real columns. The caller has
  * already decided the visitor may see the chart (`vpress_get_public_chart()`).
- * Cached per request by chart id.
+ * Cached per request by chart id AND config: a story step queries the same
+ * chart with its own filters (vpress_story_step_figure_html()), and those
+ * rows must never answer for the saved chart's.
  *
  * @param object $chart Chart row from `{prefix}vpresscore_charts`.
  * @return array|WP_Error List of associative rows.
@@ -102,14 +104,14 @@ function vpress_figure_title( $chart ): string {
 function vpress_figure_rows( object $chart ) {
 	global $wpdb;
 
-	$chart_id = (int) ( $chart->id ?? 0 );
-	$cache    = &vpress_figure_rows_cache();
-	if ( array_key_exists( $chart_id, $cache ) ) {
-		return $cache[ $chart_id ];
+	$key   = (int) ( $chart->id ?? 0 ) . '|' . (string) ( $chart->value ?? '' );
+	$cache = &vpress_figure_rows_cache();
+	if ( array_key_exists( $key, $cache ) ) {
+		return $cache[ $key ];
 	}
 
-	$cache[ $chart_id ] = vpress_figure_query_rows( $chart, $wpdb );
-	return $cache[ $chart_id ];
+	$cache[ $key ] = vpress_figure_query_rows( $chart, $wpdb );
+	return $cache[ $key ];
 }
 
 /**
@@ -614,22 +616,34 @@ function vpress_figure_alt_bars( array $values, array $rows, array $x, array $y,
 	}
 	list( $max_key, $min_key ) = vpress_figure_extremes( $totals );
 
-	$text = sprintf(
-		/* translators: 1: measure title, 2: category title, 3: number of categories, 4: category with the highest value, 5: highest value, 6: category with the lowest value, 7: lowest value. */
-		_n(
-			'Bar chart of %1$s by %2$s, %3$s category. Highest: %4$s (%5$s); lowest: %6$s (%7$s).',
-			'Bar chart of %1$s by %2$s, %3$s categories. Highest: %4$s (%5$s); lowest: %6$s (%7$s).',
-			$n,
-			'vpress'
-		),
-		$measure['title'],
-		$category['title'],
-		number_format_i18n( $n ),
-		$max_key,
-		$fmt( $totals[ $max_key ] ),
-		$min_key,
-		$fmt( $totals[ $min_key ] )
-	);
+	if ( 1 === $n ) {
+		// One bar (a story step filtered to one category, say): name it once.
+		$text = sprintf(
+			/* translators: 1: measure title, 2: category title, 3: the category, 4: its value. */
+			__( 'Bar chart of %1$s by %2$s, one category: %3$s (%4$s).', 'vpress' ),
+			$measure['title'],
+			$category['title'],
+			$max_key,
+			$fmt( $totals[ $max_key ] )
+		);
+	} else {
+		$text = sprintf(
+			/* translators: 1: measure title, 2: category title, 3: number of categories, 4: category with the highest value, 5: highest value, 6: category with the lowest value, 7: lowest value. */
+			_n(
+				'Bar chart of %1$s by %2$s, %3$s category. Highest: %4$s (%5$s); lowest: %6$s (%7$s).',
+				'Bar chart of %1$s by %2$s, %3$s categories. Highest: %4$s (%5$s); lowest: %6$s (%7$s).',
+				$n,
+				'vpress'
+			),
+			$measure['title'],
+			$category['title'],
+			number_format_i18n( $n ),
+			$max_key,
+			$fmt( $totals[ $max_key ] ),
+			$min_key,
+			$fmt( $totals[ $min_key ] )
+		);
+	}
 
 	$group = vpress_figure_axis( $values, 'groupBy' );
 	if ( '' !== $group['slug'] && $group['slug'] !== $category['slug'] ) {
