@@ -283,11 +283,13 @@
               <v-col cols="12" md="6">
                 <v-text-field
                   v-model="editedSource.retrieved_at"
-                  label="Fecha de los datos"
+                  label="Fecha de consulta"
                   type="date"
                   placeholder="AAAA-MM-DD"
                   density="compact"
                   variant="outlined"
+                  hint="El día que descargaste los datos, no la fecha que describen."
+                  persistent-hint
                   :error-messages="dateError"
                   hide-details="auto"
                   data-test="source-date"
