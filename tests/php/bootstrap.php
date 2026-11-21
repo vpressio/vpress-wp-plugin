@@ -545,6 +545,11 @@ function get_current_user_id() {
 	return 7;
 }
 
+/** wp_salt(): a fixed secret per scheme; $GLOBALS['vpress_test_salt'] rotates it. */
+function wp_salt( $scheme = 'auth' ) {
+	return ( $GLOBALS['vpress_test_salt'] ?? 'test-salt' ) . '-' . $scheme;
+}
+
 /** wp_strip_all_tags(): script/style elements go with their contents. */
 function wp_strip_all_tags( $text ) {
 	return strip_tags( preg_replace( '@<(script|style)[^>]*?>.*?</\\1>@si', '', (string) $text ) );

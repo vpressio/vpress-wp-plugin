@@ -21,5 +21,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Markup is escaped inside vpress_story_step_html() (heading esc_html, text
-// wp_kses_post, overrides esc_attr).
-echo vpress_story_step_html( (array) $attributes, get_block_wrapper_attributes() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+// wp_kses_post, overrides esc_attr). The parent story's chart id arrives as
+// block context; it binds the step's signed query token to that chart.
+echo vpress_story_step_html( (array) $attributes, get_block_wrapper_attributes(), (int) ( $block->context['vpress/chartId'] ?? 0 ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped

@@ -168,6 +168,28 @@ describe('VpressEmbed.applyStoryState', () => {
     expect(vm.chartConfig.filters).toEqual(BASE.filters);
   });
 
+  it('sends the step’s signed token with its query, for readers who are not logged in', async () => {
+    const vm = embedVm();
+    vm.request = vi.fn(() => Promise.resolve([{ mes: 'Oct', total: 688 }]));
+    const token = '7b2263223a317d.' + 'b'.repeat(64);
+
+    vm.storyOverrides = { filters: [{ slug: 'mes', type: 'ordinal', value: ['Oct'] }], token };
+    await vm.runQuery();
+
+    const body = JSON.parse(vm.request.mock.calls[0][1].body);
+    expect(body.chart_id).toBe(1);
+    expect(body.story_step).toBe(token);
+  });
+
+  it('sends no token for the chart on its own', async () => {
+    const vm = embedVm();
+    vm.request = vi.fn(() => Promise.resolve([{ mes: 'Oct', total: 688 }]));
+
+    await vm.runQuery();
+
+    expect(JSON.parse(vm.request.mock.calls[0][1].body)).not.toHaveProperty('story_step');
+  });
+
   it('ignores a query the reader has already scrolled past', async () => {
     const vm = embedVm();
     const rows = { first: [{ mes: 'Ene', total: 1 }], second: [{ mes: 'Oct', total: 2 }] };

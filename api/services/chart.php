@@ -565,6 +565,8 @@ function vpress_run_chart_query( array $body, $wpdb, $output = OBJECT ) {
  * Decides which flat query body /chart/query runs. Editors (edit_posts) send
  * it themselves. Anyone else must name a public chart by integer `chart_id`;
  * its SAVED config is used and any client-supplied dataset/context ignored.
+ * The one addition a visitor may make is a story step's `story_step` token,
+ * which carries filters and a chart type the server itself signed.
  * Either way the dataset is resolved through the registry guard.
  *
  * @return array|WP_Error Flat body whose 'dataset' is the quoted physical table.
@@ -597,6 +599,15 @@ function vpress_resolve_chart_query( array $body, bool $can_edit ) {
 		$table = vpress_guard_slug_table( (string) $dataset->slug );
 		if ( null === $table ) {
 			return vpress_guard_unknown_dataset();
+		}
+		// A story step's filters and chart type, only as the server printed
+		// them for this chart (see vpress_story_step_token()).
+		if ( isset( $body['story_step'] ) ) {
+			$step = vpress_story_step_from_token( $body['story_step'], (int) $chart_id );
+			if ( is_wp_error( $step ) ) {
+				return $step;
+			}
+			$context = vpress_story_apply_step( $context, $step );
 		}
 		$body = vpress_query_body_from_context( $context, (string) $dataset->slug, $dataset->source );
 		if ( is_wp_error( $body ) ) {

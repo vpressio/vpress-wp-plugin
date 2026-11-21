@@ -165,10 +165,16 @@ msgstr ""
 msgid "Source:"
 msgstr ""
 
-#. translators: %s: date the data was retrieved or last refreshed.
-#: includes/class-vpress-figure-source.php:181
+#. translators: %s: date a live data source was last fetched.
+#: includes/class-vpress-figure-source.php:159
 #, php-format
-msgid "Data as of %s"
+msgid "Refreshed %s"
+msgstr ""
+
+#. translators: %s: date the author downloaded the data from its source.
+#: includes/class-vpress-figure-source.php:169
+#, php-format
+msgid "Retrieved %s"
 msgstr ""
 
 #: includes/class-vpress-figure-source.php:190

@@ -108,7 +108,7 @@ describe('dataset card provenance', () => {
     expect(provenanceLine({})).toBe('');
     expect(
       provenanceLine({ source_name: 'INEGI', license: 'CC-BY-4.0', retrieved_at: '2026-09-01' })
-    ).toBe('Source: INEGI · CC-BY-4.0 · Data as of September 1, 2026 · Download data (JSON)');
+    ).toBe('Source: INEGI · CC-BY-4.0 · Retrieved September 1, 2026 · Download data (JSON)');
     expect(provenanceLine({ source_url: 'https://datos.gob.mx/x.csv' })).toContain('Source: datos.gob.mx');
   });
 
@@ -120,7 +120,7 @@ describe('dataset card provenance', () => {
         last_refreshed_at: '2026-09-23 23:30:00',
         retrieved_at: '2026-01-01'
       })
-    ).toBe('Source: Hoja viva · Data as of September 23, 2026 · Download data (JSON)');
+    ).toBe('Source: Hoja viva · Refreshed September 23, 2026 · Download data (JSON)');
   });
 
   it('offers the licence suggestions in the combobox', () => {
@@ -166,7 +166,7 @@ describe('dataset card provenance', () => {
     await flushPromises();
 
     expect(dialogField('[data-test="source-dialog-preview"]').text()).toBe(
-      'Source: Secretaría de Hacienda · ODbL-1.0 · Data as of September 1, 2026 · Download data (JSON)'
+      'Source: Secretaría de Hacienda · ODbL-1.0 · Retrieved September 1, 2026 · Download data (JSON)'
     );
 
     await dialogField('[data-test="source-save"]').trigger('click');

@@ -123,7 +123,7 @@ function vpress_provenance_has_url( ?object $dataset ): bool {
  * Reads the URL's EXISTENCE, not its value, so a sheet-backed dataset with no
  * source_name still prints its footer for a visitor who may not see the link.
  * Withholding the URL must not also cost the visitor the source line, the
- * licence, the "data as of" date and the "Download data (JSON)" link.
+ * licence, the retrieved/refreshed date and the "Download data (JSON)" link.
  *
  * @param object|null $dataset Registry row.
  * @return bool
@@ -133,14 +133,21 @@ function vpress_figure_has_provenance( ?object $dataset ): bool {
 }
 
 /**
- * The date the data is "as of", formatted with the site's date format:
- * the last successful refresh for live sources, else the editor-entered
- * retrieved_at; '' when neither is known.
+ * The date segment of the source line, named for what the date really is,
+ * in the site's date format; '' when nothing dates the data.
+ *
+ * Neither date Vpress keeps says how current the DATA is: retrieved_at is
+ * the day the author downloaded it, and last_refreshed_at is the last time
+ * a live source was fetched. So neither is printed as "Data as of", which
+ * would date a 2023 dataset downloaded in 2026 as 2026.
+ *
+ * - Live source with a successful refresh: "Refreshed {date}".
+ * - Otherwise, the editor-entered retrieved_at: "Retrieved {date}".
  *
  * @param object|null $dataset Registry row.
- * @return string
+ * @return string Plain text; escape it on output.
  */
-function vpress_provenance_date_label( ?object $dataset ): string {
+function vpress_provenance_date_text( ?object $dataset ): string {
 	$format = (string) get_option( 'date_format', 'Y-m-d' );
 
 	$refreshed = vpress_provenance_field( $dataset, 'last_refreshed_at' );
@@ -148,7 +155,8 @@ function vpress_provenance_date_label( ?object $dataset ): string {
 		// last_refreshed_at is UTC (current_time( 'mysql', true )); show it in the site's timezone.
 		$timestamp = strtotime( $refreshed . ' UTC' );
 		if ( false !== $timestamp ) {
-			return wp_date( $format, $timestamp );
+			/* translators: %s: date a live data source was last fetched. */
+			return sprintf( __( 'Refreshed %s', 'vpress' ), wp_date( $format, $timestamp ) );
 		}
 	}
 
@@ -157,7 +165,8 @@ function vpress_provenance_date_label( ?object $dataset ): string {
 		// A calendar date, not an instant: format it in UTC so no timezone shifts the day.
 		$timestamp = strtotime( $retrieved . ' 00:00:00 UTC' );
 		if ( false !== $timestamp ) {
-			return wp_date( $format, $timestamp, new DateTimeZone( 'UTC' ) );
+			/* translators: %s: date the author downloaded the data from its source. */
+			return sprintf( __( 'Retrieved %s', 'vpress' ), wp_date( $format, $timestamp, new DateTimeZone( 'UTC' ) ) );
 		}
 	}
 	return '';
@@ -185,7 +194,7 @@ function vpress_chart_page_url( int $chart_id ): string {
 
 /**
  * The source line printed under a figure:
- * "Source: {name|host} · {licence} · Data as of {date} · Download data (JSON)".
+ * "Source: {name|host} · {licence} · Retrieved|Refreshed {date} · Download data (JSON)".
  *
  * @param object      $chart   Chart row (already visibility-checked).
  * @param object|null $dataset Its registry row.
@@ -223,10 +232,9 @@ function vpress_figure_source_footer( object $chart, ?object $dataset ): string 
 		$parts[] = esc_html( $license );
 	}
 
-	$date = vpress_provenance_date_label( $dataset );
+	$date = vpress_provenance_date_text( $dataset );
 	if ( '' !== $date ) {
-		/* translators: %s: date the data was retrieved or last refreshed. */
-		$parts[] = esc_html( sprintf( __( 'Data as of %s', 'vpress' ), $date ) );
+		$parts[] = esc_html( $date );
 	}
 
 	$export = vpress_chart_export_url( (int) $chart->id );

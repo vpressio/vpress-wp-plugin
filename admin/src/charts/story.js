@@ -80,6 +80,9 @@ function toFilters(raw) {
     .filter(Boolean);
 }
 
+/** A step token as vpress_story_step_token() prints it: hex payload, dot, hex HMAC. */
+const STEP_TOKEN = /^(?:[a-f0-9]{2})+\.[a-f0-9]{64}$/;
+
 /**
  * Canonicalise a step's `overrides`, from an attribute, a JSON string or an
  * editor field. Mirrors vpress_story_overrides() in PHP; the server is
@@ -91,7 +94,7 @@ function toFilters(raw) {
  * produces and what a step that has not revealed anything yet needs.
  *
  * @param {object|string} raw
- * @returns {{show?: string[], emphasize?: string[], hide?: string[], filters?: object[], title?: string, chartType?: string}}
+ * @returns {{show?: string[], emphasize?: string[], hide?: string[], filters?: object[], title?: string, chartType?: string, token?: string}}
  */
 export function normalizeStoryOverrides(raw) {
   let source = raw;
@@ -116,6 +119,11 @@ export function normalizeStoryOverrides(raw) {
   if (title) out.title = title;
 
   if (STORY_CHART_TYPES.includes(source.chartType)) out.chartType = source.chartType;
+
+  // The server's signature over this step's filters and chart type
+  // (vpress_story_step_token()). Opaque here: it is sent back verbatim so a
+  // reader who is not logged in gets the rows the step describes.
+  if (typeof source.token === 'string' && STEP_TOKEN.test(source.token)) out.token = source.token;
 
   return out;
 }

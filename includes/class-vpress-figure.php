@@ -157,6 +157,14 @@ function vpress_render_figure( int $chart_id, array $args = array() ): string {
 	} elseif ( is_wp_error( $rows ) && defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 		error_log( sprintf( '[vpress] chart %d text alternative unavailable: %s', $id, $rows->get_error_code() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 	}
+	// The author's own description, when there is one, IS the text
+	// alternative: it replaces the generated sentence rather than adding to
+	// it, because the usual reason to write one is that the generated text
+	// gets the chart wrong. It needs no rows, so it survives a failed query.
+	$author_text = vpress_figure_author_description( $chart );
+	if ( '' !== $author_text ) {
+		$alt_text = $author_text;
+	}
 
 	// role=group, not img: the slot holds focusable, individually labelled marks,
 	// and an img's children are presentational.
@@ -188,6 +196,21 @@ function vpress_render_figure( int $chart_id, array $args = array() ): string {
 	$html .= '</figure>';
 
 	return $html;
+}
+
+/**
+ * The chart's description as its author wrote it, as one line of plain text.
+ *
+ * Saved through /chart/create and /chart/update without sanitising, so tags
+ * are stripped here (with the contents of script and style) and whitespace,
+ * line breaks included, collapses to single spaces.
+ *
+ * @param object $chart Chart row.
+ * @return string '' when the author wrote none.
+ */
+function vpress_figure_author_description( object $chart ): string {
+	$raw = isset( $chart->description ) && is_string( $chart->description ) ? $chart->description : '';
+	return trim( (string) preg_replace( '/\s+/u', ' ', wp_strip_all_tags( $raw ) ) );
 }
 
 /**

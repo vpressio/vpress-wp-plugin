@@ -197,6 +197,120 @@ function vpress_story_overrides_json( array $overrides ): string {
 }
 
 /**
+ * Sign the part of a step that changes which rows the chart draws.
+ *
+ * Readers who are not logged in never choose their own query: /chart/query
+ * rebuilds it from the saved chart (vpress_resolve_chart_query()). Without
+ * this token a step's filters and chart type would never reach them, so the
+ * public would read a step's prose beside a chart it does not describe.
+ *
+ * The server prints the token with the step; the embed sends it back
+ * verbatim; vpress_story_step_from_token() accepts it only with a valid
+ * signature, for the chart it was printed for. A visitor can therefore
+ * replay what an author published and nothing else.
+ *
+ * Deterministic (no time, no nonce) so cached pages keep working. Changing
+ * the site's salts invalidates every printed token: a cached page then
+ * shows an error on its filtering steps until the cache is refreshed,
+ * rather than a chart that contradicts the text.
+ *
+ * @param int   $chart_id  The story's chart.
+ * @param array $overrides Sanitised step overrides.
+ * @return string `payload.signature` (hex JSON, hex HMAC), or '' when the step changes no rows.
+ */
+function vpress_story_step_token( int $chart_id, array $overrides ): string {
+	$filters    = $overrides['filters'] ?? array();
+	$chart_type = $overrides['chartType'] ?? '';
+	if ( $chart_id < 1 || ( ! $filters && '' === $chart_type ) ) {
+		return '';
+	}
+	$json = wp_json_encode(
+		array(
+			'c' => $chart_id,
+			'f' => $filters,
+			't' => $chart_type,
+		),
+		JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+	);
+	if ( ! is_string( $json ) ) {
+		return '';
+	}
+	// Hex, not base64: plain to read back, and nothing a reviewer could take for obfuscation.
+	$payload = bin2hex( $json );
+	return $payload . '.' . vpress_story_step_signature( $payload );
+}
+
+/**
+ * HMAC of a token payload with this site's secret.
+ *
+ * @param string $payload Hex payload.
+ * @return string Hex SHA-256.
+ */
+function vpress_story_step_signature( string $payload ): string {
+	return hash_hmac( 'sha256', 'vpress-story-step|' . $payload, wp_salt( 'auth' ) );
+}
+
+/**
+ * Read a step token back, for the chart the request names.
+ *
+ * Everything in it is sanitised again with the same rules as when it was
+ * printed, so a token is never trusted for more than a saved step could say.
+ *
+ * @param mixed $token    What the client sent.
+ * @param int   $chart_id The chart the request is for.
+ * @return array{filters: array, chartType: string}|WP_Error 403 when it is
+ *         not a token this site printed for this chart.
+ */
+function vpress_story_step_from_token( $token, int $chart_id ) {
+	$invalid = new WP_Error( 'vpress_story_step_invalid', __( 'This story step could not be verified.', 'vpress' ), array( 'status' => 403 ) );
+
+	if ( ! is_string( $token ) || strlen( $token ) > 8192 || ! preg_match( '/^((?:[a-f0-9]{2})+)\.([a-f0-9]{64})$/D', $token, $m ) ) {
+		return $invalid;
+	}
+	if ( ! hash_equals( vpress_story_step_signature( $m[1] ), $m[2] ) ) {
+		return $invalid;
+	}
+	$data = json_decode( (string) hex2bin( $m[1] ), true );
+	if ( ! is_array( $data ) || ( $data['c'] ?? null ) !== $chart_id ) {
+		return $invalid;
+	}
+	$chart_type = is_string( $data['t'] ?? null ) && in_array( $data['t'], vpress_story_chart_types(), true ) ? $data['t'] : '';
+	return array(
+		'filters'   => vpress_story_filters( $data['f'] ?? null ),
+		'chartType' => $chart_type,
+	);
+}
+
+/**
+ * Fold a verified step into a saved chart config: a step clause replaces the
+ * chart's clause on the same column, the chart's other clauses survive (the
+ * rule mergeStoryFilters() applies in the browser).
+ *
+ * @param array $context Saved chart config.
+ * @param array $step    From vpress_story_step_from_token().
+ * @return array
+ */
+function vpress_story_apply_step( array $context, array $step ): array {
+	if ( $step['filters'] ) {
+		$slugs = array_column( $step['filters'], 'slug' );
+		$kept  = array_values(
+			array_filter(
+				is_array( $context['filters'] ?? null ) ? $context['filters'] : array(),
+				static function ( $clause ) use ( $slugs ) {
+					return ! ( is_array( $clause ) && in_array( $clause['slug'] ?? null, $slugs, true ) );
+				}
+			)
+		);
+
+		$context['filters'] = array_merge( $kept, $step['filters'] );
+	}
+	if ( '' !== $step['chartType'] ) {
+		$context['chart'] = $step['chartType'];
+	}
+	return $context;
+}
+
+/**
  * Render one step.
  *
  * Kept whole so `blocks/story-step/render.php` prints exactly what the parent
@@ -209,12 +323,17 @@ function vpress_story_overrides_json( array $overrides ): string {
  *     @type array  $overrides Step state; see vpress_story_overrides().
  * }
  * @param string $wrapper_attributes Attribute string from get_block_wrapper_attributes().
+ * @param int    $chart_id           The parent story's chart (block context), for the step token.
  * @return string
  */
-function vpress_story_step_html( array $attributes, string $wrapper_attributes = '' ): string {
+function vpress_story_step_html( array $attributes, string $wrapper_attributes = '', int $chart_id = 0 ): string {
 	$heading   = isset( $attributes['heading'] ) && is_string( $attributes['heading'] ) ? $attributes['heading'] : '';
 	$text      = isset( $attributes['text'] ) && is_string( $attributes['text'] ) ? $attributes['text'] : '';
 	$overrides = vpress_story_overrides( $attributes['overrides'] ?? array() );
+	$token     = vpress_story_step_token( $chart_id, $overrides );
+	if ( '' !== $token ) {
+		$overrides['token'] = $token;
+	}
 
 	$classes = array( 'vpress-story__step' );
 	$wrapper = vpress_parse_html_attributes( $wrapper_attributes );

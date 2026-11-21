@@ -69,9 +69,14 @@ final class StoryBlockTest extends TestCase {
 	}
 
 	/** Render one step the way WordPress renders an inner block. */
-	private function render_step( array $attributes ): string {
+	private function render_step( array $attributes, int $chart_id = 0 ): string {
 		$content = '';
 		$block   = null;
+		if ( $chart_id > 0 ) {
+			// What WordPress hands an inner block: the parent's provided context.
+			$block          = new stdClass();
+			$block->context = array( 'vpress/chartId' => $chart_id );
+		}
 		ob_start();
 		include VPRESS_PLUGIN_DIR . 'blocks/story-step/render.php';
 		return (string) ob_get_clean();
@@ -475,5 +480,26 @@ final class StoryBlockTest extends TestCase {
 			$html,
 			'no steps, no heading to announce — and no placeholder invented for one'
 		);
+	}
+
+	public function test_a_step_that_filters_carries_a_signed_token_for_its_chart(): void {
+		$overrides = array( 'filters' => array( array( 'slug' => 'estado', 'type' => 'ordinal', 'value' => array( 'Jalisco' ) ) ) );
+
+		$html = $this->render_step( array( 'heading' => 'Solo Jalisco', 'overrides' => $overrides ), 1 );
+
+		preg_match( '/data-vpress-step="([^"]*)"/', $html, $m );
+		$state = json_decode( html_entity_decode( $m[1], ENT_QUOTES ), true );
+		$this->assertSame( $overrides['filters'], $state['filters'] );
+		$this->assertSame(
+			array( 'filters' => $overrides['filters'], 'chartType' => '' ),
+			vpress_story_step_from_token( $state['token'] ?? '', 1 ),
+			'the token reads back as exactly the filters the step prints'
+		);
+	}
+
+	public function test_a_step_that_only_emphasises_carries_no_token(): void {
+		$html = $this->render_step( array( 'heading' => 'Paso', 'overrides' => array( 'show' => array( 'a1' ) ) ), 1 );
+
+		$this->assertStringNotContainsString( 'token', $html );
 	}
 }

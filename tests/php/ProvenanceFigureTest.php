@@ -101,7 +101,7 @@ final class ProvenanceFigureTest extends TestCase {
 		$html = vpress_render_figure( 1 );
 
 		$this->assertSame(
-			'<footer class="vpress-figure__source">Source: <a href="https://datos.gob.mx/presupuesto.csv" rel="noopener">Secretaría de Hacienda</a> · CC-BY-4.0 · Data as of September 1, 2026 · <a class="vpress-figure__export" href="' . self::EXPORT_URL . '">Download data (JSON)</a></footer>',
+			'<footer class="vpress-figure__source">Source: <a href="https://datos.gob.mx/presupuesto.csv" rel="noopener">Secretaría de Hacienda</a> · CC-BY-4.0 · Retrieved September 1, 2026 · <a class="vpress-figure__export" href="' . self::EXPORT_URL . '">Download data (JSON)</a></footer>',
 			$this->footer( $html )
 		);
 		$this->assertMatchesRegularExpression( '#</details><footer class="vpress-figure__source">.*</footer><figcaption#s', $html, 'after the data table, the caption stays last' );
@@ -144,6 +144,17 @@ final class ProvenanceFigureTest extends TestCase {
 		$this->assertStringNotContainsString( 'javascript', $footer );
 	}
 
+	public function test_an_upload_is_dated_by_when_it_was_retrieved_never_as_the_datas_own_date(): void {
+		// retrieved_at is when the author downloaded the file. Printing it as
+		// "Data as of" dated a 2023 dataset downloaded in 2026 as 2026.
+		$this->seed( array( 'source_name' => 'FiveThirtyEight', 'retrieved_at' => '2026-11-19' ) );
+
+		$footer = $this->footer( vpress_render_figure( 1 ) );
+
+		$this->assertStringContainsString( ' · Retrieved November 19, 2026 · ', $footer );
+		$this->assertStringNotContainsString( 'Data as of', $footer );
+	}
+
 	public function test_live_sources_date_the_data_by_their_last_refresh(): void {
 		// Unnamed on purpose: withholding the sheet URL must not cost the
 		// footer, so the date segment still prints without a source_name.
@@ -156,7 +167,7 @@ final class ProvenanceFigureTest extends TestCase {
 			)
 		);
 
-		$this->assertStringContainsString( ' · Data as of September 23, 2026 · ', $this->footer( vpress_render_figure( 1 ) ) );
+		$this->assertStringContainsString( ' · Refreshed September 23, 2026 · ', $this->footer( vpress_render_figure( 1 ) ) );
 	}
 
 	public function test_no_date_segment_when_nothing_dates_the_data(): void {
@@ -164,7 +175,8 @@ final class ProvenanceFigureTest extends TestCase {
 
 		$footer = $this->footer( vpress_render_figure( 1 ) );
 
-		$this->assertStringNotContainsString( 'Data as of', $footer );
+		$this->assertStringNotContainsString( 'Retrieved', $footer );
+		$this->assertStringNotContainsString( 'Refreshed', $footer );
 		$this->assertStringContainsString( 'Source: INEGI · CC0-1.0 · <a class="vpress-figure__export"', $footer );
 	}
 
