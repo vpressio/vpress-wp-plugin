@@ -66,9 +66,11 @@ final class VpressFixtures {
 				array( 'dataset' => $t, 'linear_column_head' => 'ventas', 'linear_column_2' => 'unidades', 'linear_column_3' => 'satisfaccion' ),
 				'SELECT  f1.ventas,f1.unidades,f1.satisfaccion  FROM vpress_vpress_test_ventas as f1    ',
 			),
+			// The one deliberate departure from the legacy SQL: a numeric range
+			// compares numbers, not text (G12), because imported columns are TEXT.
 			'IN / BETWEEN / EQ filters with aggregates' => array(
 				array( 'dataset' => $t, 'column_head' => 'estado', 'column_2' => 'canal', 'aggregate_2' => 'MAX', 'aggregate_column_2' => 'ventas', 'aggregate_3' => 'MIN', 'aggregate_column_3' => 'unidades', 'where' => array( array( 'op' => 'IN', 'column' => 'canal', 'value' => array( 'a', 'b' ) ), array( 'op' => 'BETWEEN', 'column' => 'ventas', 'value' => array( '1', '5' ) ), array( 'op' => 'EQ', 'column' => 'producto', 'value' => 'p' ) ) ),
-				"SELECT  f1.estado,f1.canal,MAX(ventas) AS ventas,MIN(unidades) as unidades  FROM vpress_vpress_test_ventas as f1 WHERE canal IN ('a', 'b') AND ventas BETWEEN '1' AND '5' AND producto = 'p' GROUP BY f1.estado,f1.canal  ",
+				"SELECT  f1.estado,f1.canal,MAX(ventas) AS ventas,MIN(unidades) as unidades  FROM vpress_vpress_test_ventas as f1 WHERE canal IN ('a', 'b') AND CAST(NULLIF(TRIM(ventas), '') AS DECIMAL(65,10)) BETWEEN CAST('1' AS DECIMAL(65,10)) AND CAST('5' AS DECIMAL(65,10)) AND producto = 'p' GROUP BY f1.estado,f1.canal  ",
 			),
 		);
 	}

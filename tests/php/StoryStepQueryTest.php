@@ -136,6 +136,14 @@ final class StoryStepQueryTest extends TestCase {
 		);
 	}
 
+	public function test_a_steps_date_range_reaches_the_query_as_a_range(): void {
+		$token = vpress_story_step_token( 1, array( 'filters' => array( array( 'slug' => 'fecha', 'type' => 'date', 'value' => array( '2010-01-01', '2023-01-01' ) ) ) ) );
+
+		$resolved = vpress_resolve_chart_query( array( 'chart_id' => 1, 'story_step' => $token ), false );
+
+		$this->assertSame( array( array( 'op' => 'BETWEEN', 'column' => 'fecha', 'value' => array( '2010-01-01', '2023-01-01' ) ) ), $resolved['where'] );
+	}
+
 	public function test_anonymous_reader_gets_the_steps_chart_type(): void {
 		$token = vpress_story_step_token( 1, array( 'chartType' => 'heatmap' ) );
 

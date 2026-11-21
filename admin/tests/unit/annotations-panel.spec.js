@@ -189,6 +189,17 @@ describe('the annotations editor panel', () => {
     expect(editor.chart.annotationSeq).toBe(2);
   });
 
+  it('a note can be kept to story steps, and put back everywhere', async () => {
+    const { editor, wrapper, vm } = await panel([{ id: 'a1', type: 'point', x: 'Oct', y: 1, label: 'Pico' }]);
+    expect(wrapper.text()).toContain('Mostrar fuera de historias');
+
+    await vm.setOutsideStories('a1', false);
+    expect(editor.chart.annotations[0].storyOnly).toBe(true);
+
+    await vm.setOutsideStories('a1', true);
+    expect(editor.chart.annotations[0]).not.toHaveProperty('storyOnly');
+  });
+
   it('edits the label, the axis, the positions and the colour token', async () => {
     const { editor, vm } = await panel([{ id: 'a1', type: 'line', axis: 'y', value: 0, label: '' }]);
 

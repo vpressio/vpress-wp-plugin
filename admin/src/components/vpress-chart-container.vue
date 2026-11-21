@@ -1085,7 +1085,8 @@ export default {
         node,
         (this.chartConfig && this.chartConfig.annotations) || [],
         { x: chart._scales && chart._scales.x, y: chart._scales && chart._scales.y },
-        { width: chart._width, height: chart._height }
+        // `iframe` is the public chart (page, block, shortcode, story).
+        { width: chart._width, height: chart._height, hideStoryOnly: this.iframe }
       );
     },
 

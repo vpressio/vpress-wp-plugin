@@ -107,6 +107,18 @@
         hide-details
         @update:model-value="updateField(annotation.id, 'color', $event)"
       />
+
+      <v-checkbox
+        :model-value="annotation.storyOnly !== true"
+        label="Mostrar fuera de historias"
+        density="compact"
+        hide-details
+        class="annotation-outside"
+        @update:model-value="setOutsideStories(annotation.id, $event)"
+      />
+      <div class="annotation-outside-hint">
+        Si la desmarcas, la nota solo aparece en los pasos de una historia que la muestren.
+      </div>
     </div>
   </div>
 </template>
@@ -214,6 +226,20 @@ export default {
       // counter is not lowered, so the deleted id is never issued again.
       return this.commit(this.annotations.filter((annotation) => annotation.id !== id))
     },
+    /**
+     * Ticked (the default) leaves no key; unticked stores `storyOnly: true`,
+     * so a chart saved before the flag existed keeps its exact shape.
+     */
+    setOutsideStories(id, shown) {
+      const next = this.annotations.map((annotation) => {
+        if (annotation.id !== id) return annotation
+        const next = { ...annotation }
+        if (shown) delete next.storyOnly
+        else next.storyOnly = true
+        return next
+      })
+      return this.commit(next)
+    },
     updateField(id, key, value) {
       const next = this.annotations.map((annotation) => {
         if (annotation.id !== id) return annotation
@@ -231,6 +257,12 @@ export default {
 .annotations-empty {
   font-size: 0.75rem;
   color: #737373;
+}
+
+.annotation-outside-hint {
+  font-size: 0.7rem;
+  color: #737373;
+  margin: -4px 0 0 40px;
 }
 
 .annotations-cap {

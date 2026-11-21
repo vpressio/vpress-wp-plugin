@@ -92,6 +92,30 @@ final class ChartSqlBuilderTest extends TestCase {
 		$this->assertStringNotContainsString( 'OR', $outside_literals );
 	}
 
+	public function test_a_numeric_range_compares_numbers_not_text(): void {
+		// Imported columns are TEXT: as text, '149171' sorts between '0' and
+		// '20000', and '5000' sorts after it.
+		$sql = $this->build( array( 'column_head' => 'estado', 'where' => array( array( 'op' => 'BETWEEN', 'column' => 'ventas', 'value' => array( '0', '20000' ) ) ) ) );
+
+		$this->assertStringContainsString(
+			"WHERE CAST(NULLIF(TRIM(`ventas`), '') AS DECIMAL(65,10)) BETWEEN CAST('0' AS DECIMAL(65,10)) AND CAST('20000' AS DECIMAL(65,10))",
+			$sql
+		);
+	}
+
+	public function test_numeric_bounds_sent_as_numbers_compare_as_numbers(): void {
+		$sql = $this->build( array( 'column_head' => 'estado', 'where' => array( array( 'op' => 'BETWEEN', 'column' => 'ventas', 'value' => array( -1.5, 1e5 ) ) ) ) );
+
+		$this->assertStringContainsString( "BETWEEN CAST('-1.5' AS DECIMAL(65,10)) AND CAST('100000' AS DECIMAL(65,10))", $sql );
+	}
+
+	public function test_a_date_range_stays_a_text_range(): void {
+		// ISO dates sort correctly as text; CAST would turn them into 2010 and 2023.
+		$sql = $this->build( array( 'column_head' => 'estado', 'where' => array( array( 'op' => 'BETWEEN', 'column' => 'fecha', 'value' => array( '2010-01-01', '2023-01-01' ) ) ) ) );
+
+		$this->assertStringContainsString( "WHERE `fecha` BETWEEN '2010-01-01' AND '2023-01-01'", $sql );
+	}
+
 	public function test_literal_percent_in_a_value_survives(): void {
 		$sql = $this->build( array( 'column_head' => 'estado', 'where' => array( array( 'op' => 'EQ', 'column' => 'producto', 'value' => '100%' ) ) ) );
 

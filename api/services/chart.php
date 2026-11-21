@@ -91,7 +91,7 @@ function vpress_sanitize_annotation( $raw ): ?array {
 		return null;
 	}
 
-	// Key order is part of the stored shape: id, type, axis, position, label, color.
+	// Key order is part of the stored shape: id, type, axis, position, label, color, storyOnly.
 	$clean = array(
 		'id'   => $id,
 		'type' => $type,
@@ -121,6 +121,13 @@ function vpress_sanitize_annotation( $raw ): ?array {
 	$color = isset( $raw['color'] ) && is_string( $raw['color'] ) ? strtolower( trim( $raw['color'] ) ) : '';
 	if ( in_array( $color, VPRESS_ANNOTATION_COLORS, true ) ) {
 		$clean['color'] = $color;
+	}
+
+	// Drawn only in the story steps that turn it on, never on the chart's own
+	// page or in a plain chart block. Stored only when set, so a chart saved
+	// before the flag existed keeps its exact shape.
+	if ( true === ( $raw['storyOnly'] ?? null ) ) {
+		$clean['storyOnly'] = true;
 	}
 
 	return $clean;
@@ -376,6 +383,14 @@ function vpress_chart_sql_filter( $clause, array $allowed_columns, array &$args 
 			return $bad;
 		}
 		array_push( $args, $column, $value[0], $value[1] );
+		// Imported columns are TEXT, so a range of numbers compared as text
+		// is wrong: '149171' sorts between '0' and '20000'. Numeric bounds
+		// compare as numbers; a blank cell is NULL and falls outside every
+		// range. Anything else (ISO dates) keeps the text comparison, which
+		// orders it correctly.
+		if ( is_numeric( $value[0] ) && is_numeric( $value[1] ) ) {
+			return "CAST(NULLIF(TRIM(%i), '') AS DECIMAL(65,10)) BETWEEN CAST(%s AS DECIMAL(65,10)) AND CAST(%s AS DECIMAL(65,10))";
+		}
 		return '%i BETWEEN %s AND %s';
 	}
 	if ( 'IN' === $op ) {

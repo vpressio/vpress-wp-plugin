@@ -86,7 +86,7 @@ function vpress_story_annotation_ids( $raw ): array {
  *
  * Same shape the chart config stores and `queryBody()` consumes:
  * `{ slug, type, value: [] }` — categories for an ordinal column, `[min, max]`
- * for a linear one. A clause missing a slug or a value is dropped.
+ * for a linear or date one. A clause missing a slug or a value is dropped.
  *
  * @param mixed $raw Candidate list.
  * @return array<int,array<string,mixed>>
@@ -104,7 +104,8 @@ function vpress_story_filters( $raw ): array {
 		if ( '' === $slug ) {
 			continue;
 		}
-		$type = isset( $clause['type'] ) && 'linear' === $clause['type'] ? 'linear' : 'ordinal';
+		// linear and date are ranges ([min, max]); anything else is a list.
+		$type = in_array( $clause['type'] ?? null, array( 'linear', 'date' ), true ) ? $clause['type'] : 'ordinal';
 
 		$values = array();
 		foreach ( (array) ( $clause['value'] ?? array() ) as $value ) {

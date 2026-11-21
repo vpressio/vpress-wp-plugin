@@ -12,6 +12,8 @@
 // dbox already built, which is why drawing happens in the `load(chart)` hook
 // where `chart._scales` carries the layer's real domains.
 
+import { HIDDEN_CLASS } from './story.js';
+
 const NS = 'http://www.w3.org/2000/svg';
 
 /** The container element every annotation is drawn into, appended last. */
@@ -335,9 +337,12 @@ function drawPoint(doc, group, annotation, ctx) {
   const { width, height, color } = ctx;
   const at = { x: place(ctx.scales.x, annotation.x), y: place(ctx.scales.y, annotation.y) };
   if (at.x === null || at.y === null) return false;
-  // As for a line: a value past the axis domain extrapolates rather than
-  // failing, so pin the dot to the plot edge instead of drawing it over the
-  // margin with its label clamped somewhere else.
+  // A value past the axis domain extrapolates rather than failing. Unlike a
+  // line (a target above every bar still says something), a pinned dot marks
+  // a value the chart does not show, at a place that means something else:
+  // a step that zooms in would point at the wrong mark. So it is not drawn.
+  const EPS = 0.5;
+  if (at.x < -EPS || at.x > width + EPS || at.y < -EPS || at.y > height + EPS) return false;
   const px = clamp(at.x, 0, width);
   const py = clamp(at.y, 0, height);
 
@@ -417,8 +422,9 @@ const DRAW = { line: drawLine, range: drawRange, point: drawPoint, text: drawTex
  *   the chart margins, so (0,0) is the plot origin.
  * @param {Array} annotations The chart's `annotations` array.
  * @param {{x: Function, y: Function}} scales dbox's own scales (`chart._scales`).
- * @param {{width: number, height: number}} opts Plot size in pixels
- *   (`chart._width` / `chart._height`).
+ * @param {{width: number, height: number, hideStoryOnly?: boolean}} opts Plot
+ *   size in pixels (`chart._width` / `chart._height`); `hideStoryOnly` on a
+ *   public chart, where a note marked `storyOnly` starts hidden.
  * @returns {Element|null} The annotations group, or null when there was
  *   nothing to draw into.
  */
@@ -444,11 +450,16 @@ export function drawAnnotations(svgNode, annotations, scales, opts = {}) {
   list.slice(0, ANNOTATION_MAX).forEach((annotation) => {
     if (!annotation || !DRAW[annotation.type]) return;
     const color = annotationColor(annotation);
+    const storyOnly = annotation.storyOnly === true;
     const one = el(doc, 'g', {
-      class: 'vpress-annotation',
+      // A story-only note starts hidden on a public chart (opts.hideStoryOnly);
+      // a story step that names it turns it on. The editor draws it, so the
+      // author sees what they are editing.
+      class: storyOnly && opts.hideStoryOnly ? `vpress-annotation ${HIDDEN_CLASS}` : 'vpress-annotation',
       'data-annotation-id': annotation.id,
       'data-annotation-type': annotation.type,
-      'data-annotation-color': color
+      'data-annotation-color': color,
+      ...(storyOnly ? { 'data-annotation-story-only': 'true' } : {})
     });
     const drawn = DRAW[annotation.type](doc, one, annotation, {
       scales: scales || {},

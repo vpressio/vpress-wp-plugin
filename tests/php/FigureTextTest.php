@@ -16,6 +16,7 @@ final class FigureTextTest extends TestCase {
 		vpress_figure_rows_reset();
 		$this->wpdb      = new FakeWpdb();
 		$GLOBALS['wpdb'] = $this->wpdb;
+		$GLOBALS['vpress_test_options']['date_format'] = 'F j, Y';
 	}
 
 	private static function chart( array $value, array $row = array() ): object {
@@ -203,7 +204,7 @@ final class FigureTextTest extends TestCase {
 		);
 
 		$this->assertSame(
-			'Line chart of Ventas over Fecha from 2026-01-01 to 2026-03-01, 3 points; Ventas rose from 10 to 30.',
+			'Line chart of Ventas over Fecha from January 1, 2026 to March 1, 2026, 3 points; Ventas rose from 10 to 30.',
 			vpress_figure_alt_text( self::chart( self::timeline() ), $rows )
 		);
 	}
@@ -213,7 +214,7 @@ final class FigureTextTest extends TestCase {
 		$flat = array( array( 'fecha' => '2026-01-01', 'ventas' => '4' ), array( 'fecha' => '2026-02-01', 'ventas' => '4' ) );
 
 		$this->assertSame(
-			'Line chart of Ventas over Fecha from 2026-01-01 to 2026-02-01, 2 points; Ventas fell from 30 to 12.50.',
+			'Line chart of Ventas over Fecha from January 1, 2026 to February 1, 2026, 2 points; Ventas fell from 30 to 12.50.',
 			vpress_figure_alt_text( self::chart( self::timeline() ), $fell )
 		);
 		$this->assertStringEndsWith( 'Ventas was flat from 4 to 4.', vpress_figure_alt_text( self::chart( self::timeline() ), $flat ) );
@@ -229,7 +230,7 @@ final class FigureTextTest extends TestCase {
 		);
 
 		$this->assertSame(
-			'Line chart of Ventas over Fecha from 31/01/2026 to 15/03/2026, 3 points; Ventas rose from 10 to 30.',
+			'Line chart of Ventas over Fecha from January 31, 2026 to March 15, 2026, 3 points; Ventas rose from 10 to 30.',
 			vpress_figure_alt_text( self::chart( self::timeline() ), $rows )
 		);
 	}
@@ -244,13 +245,13 @@ final class FigureTextTest extends TestCase {
 		$us = self::timeline();
 		$us['dateFormat'] = '%m/%d/%Y';
 		$this->assertSame(
-			'Line chart of Ventas over Fecha from 01/02/2026 to 03/01/2026, 2 points; Ventas rose from 10 to 30.',
+			'Line chart of Ventas over Fecha from January 2, 2026 to March 1, 2026, 2 points; Ventas rose from 10 to 30.',
 			vpress_figure_alt_text( self::chart( $us ), $rows )
 		);
 
 		// Day first (the default guess): 3 January, then 1 February.
 		$this->assertSame(
-			'Line chart of Ventas over Fecha from 03/01/2026 to 01/02/2026, 2 points; Ventas fell from 30 to 10.',
+			'Line chart of Ventas over Fecha from January 3, 2026 to February 1, 2026, 2 points; Ventas fell from 30 to 10.',
 			vpress_figure_alt_text( self::chart( self::timeline() ), $rows )
 		);
 	}
@@ -372,11 +373,11 @@ final class FigureTextTest extends TestCase {
 
 	public function test_three_annotations_read_plural_in_config_order(): void {
 		$this->assertSame(
-			self::BARS_SENTENCE . ' Annotated: Tras el pico (Oct to Dic); +73% vs. septiembre (Oct); Meta anual (500).',
+			self::BARS_SENTENCE . ' Annotated: Tras el pico (Puebla to Sonora); +73% vs. septiembre (Puebla); Meta anual (500).',
 			$this->annotated(
 				array(
-					array( 'id' => 'a3', 'type' => 'range', 'axis' => 'x', 'from' => 'Oct', 'to' => 'Dic', 'label' => 'Tras el pico' ),
-					array( 'id' => 'a2', 'type' => 'point', 'x' => 'Oct', 'y' => 688, 'label' => '+73% vs. septiembre' ),
+					array( 'id' => 'a3', 'type' => 'range', 'axis' => 'x', 'from' => 'Puebla', 'to' => 'Sonora', 'label' => 'Tras el pico' ),
+					array( 'id' => 'a2', 'type' => 'point', 'x' => 'Puebla', 'y' => 688, 'label' => '+73% vs. septiembre' ),
 					array( 'id' => 'a1', 'type' => 'line', 'axis' => 'y', 'value' => 500, 'label' => 'Meta anual' ),
 				)
 			),
@@ -467,6 +468,199 @@ final class FigureTextTest extends TestCase {
 			vpress_figure_alt_text( self::chart( self::bars( array( 'annotations' => array() ) ) ), self::three_rows() ),
 			vpress_figure_alt_text( self::chart( self::bars() ), self::three_rows() )
 		);
+	}
+
+
+	// --- G3: the description names what the chart shows ---------------------
+
+	public function test_a_text_note_on_a_number_axis_is_described_by_its_words_not_where_it_is_drawn(): void {
+		// R09's six notes all read "(150,000.0)": the x where each label sits.
+		$scatter = array(
+			'chart'       => 'scatter',
+			'xAxis'       => array( 'title' => 'GDP', 'type' => 'linear', 'slug' => 'gdp' ),
+			'yAxis'       => array( 'title' => 'Life', 'type' => 'linear', 'slug' => 'life' ),
+			'annotations' => array( array( 'id' => 'n1', 'type' => 'text', 'x' => 150000, 'y' => 70, 'label' => 'Qatar is off the chart' ) ),
+		);
+
+		$this->assertStringEndsWith(
+			'Annotated: Qatar is off the chart.',
+			vpress_figure_alt_text( self::chart( $scatter ), array( array( 'gdp' => '596', 'life' => '52.5' ), array( 'gdp' => '149171', 'life' => '84' ) ) )
+		);
+	}
+
+	public function test_a_text_note_on_horizontal_bars_names_its_category(): void {
+		// R07's notes sit at x = -10 beside each country.
+		$value = self::bars(
+			array(
+				'xAxis'       => array( 'title' => 'Ventas', 'type' => 'linear', 'slug' => 'ventas', 'func' => 'sum' ),
+				'yAxis'       => array( 'title' => 'Canal', 'type' => 'ordinal', 'slug' => 'canal' ),
+				'annotations' => array( array( 'id' => 't', 'type' => 'text', 'x' => -10, 'y' => 'Directo', 'label' => '+45%' ) ),
+			)
+		);
+		$rows  = array( array( 'canal' => 'Web', 'ventas' => '5' ), array( 'canal' => 'Directo', 'ventas' => '7' ) );
+
+		$this->assertStringEndsWith( 'Annotated: +45% (Directo).', vpress_figure_alt_text( self::chart( $value ), $rows ) );
+	}
+
+	public function test_years_on_a_category_axis_are_written_as_years(): void {
+		$value = self::bars(
+			array(
+				'xAxis'       => array( 'title' => 'Year', 'type' => 'ordinal', 'slug' => 'year' ),
+				'yAxis'       => array( 'title' => 'km²', 'type' => 'linear', 'slug' => 'km2', 'func' => 'sum' ),
+				'decimals'    => 0,
+				'annotations' => array(
+					array( 'id' => 'p', 'type' => 'point', 'x' => '2004', 'y' => 27772, 'label' => '27,772 km² in 2004' ),
+					array( 'id' => 'r', 'type' => 'range', 'axis' => 'x', 'from' => '2004', 'to' => '2005', 'label' => 'Alerts' ),
+				),
+			)
+		);
+		$rows  = array( array( 'year' => '2004', 'km2' => '27772' ), array( 'year' => '2005', 'km2' => '19014' ) );
+
+		$this->assertStringEndsWith( 'Annotated: 27,772 km² in 2004 (2004); Alerts (2004 to 2005).', vpress_figure_alt_text( self::chart( $value ), $rows ) );
+	}
+
+	private static function yearly(): array {
+		return array_merge(
+			self::timeline(),
+			array(
+				'annotations' => array(
+					array( 'id' => 'p', 'type' => 'point', 'x' => '1991-01-01', 'y' => 85.9, 'label' => 'Peak' ),
+					array( 'id' => 'r', 'type' => 'range', 'axis' => 'x', 'from' => '1990-01-01', 'to' => '1991-01-01', 'label' => 'Early years' ),
+				),
+			)
+		);
+	}
+
+	public function test_yearly_dates_read_as_years(): void {
+		$rows = array(
+			array( 'fecha' => '1990-01-01', 'ventas' => '10' ),
+			array( 'fecha' => '1991-01-01', 'ventas' => '85.9' ),
+			array( 'fecha' => '2023-01-01', 'ventas' => '24.9' ),
+		);
+
+		$this->assertSame(
+			'Line chart of Ventas over Fecha from 1990 to 2023, 3 points; Ventas rose from 10 to 24.90. Annotated: Peak (1991); Early years (1990 to 1991).',
+			vpress_figure_alt_text( self::chart( self::yearly() ), $rows )
+		);
+	}
+
+	public function test_a_value_keeps_the_precision_its_author_typed(): void {
+		// R10: "All Mexico: +2.1% (2)" with decimals 0.
+		$this->assertStringEndsWith(
+			'Annotated: All Mexico (2.1).',
+			vpress_figure_alt_text(
+				self::chart( self::bars( array( 'decimals' => 0, 'annotations' => array( array( 'id' => 'l', 'type' => 'line', 'axis' => 'y', 'value' => 2.1, 'label' => 'All Mexico' ) ) ) ) ),
+				self::three_rows()
+			)
+		);
+	}
+
+	public function test_a_point_on_horizontal_bars_names_its_category(): void {
+		// R07 read "+45% (−10.0%)" and never named the country.
+		$value = self::bars(
+			array(
+				'xAxis'       => array( 'title' => 'Ventas', 'type' => 'linear', 'slug' => 'ventas', 'func' => 'sum' ),
+				'yAxis'       => array( 'title' => 'Canal', 'type' => 'ordinal', 'slug' => 'canal' ),
+				'annotations' => array( array( 'id' => 'p', 'type' => 'point', 'x' => -10, 'y' => 'Web', 'label' => '+45%' ) ),
+			)
+		);
+		$rows  = array( array( 'canal' => 'Web', 'ventas' => '5' ), array( 'canal' => 'Directo', 'ventas' => '7' ) );
+
+		$this->assertStringEndsWith( 'Annotated: +45% (Web).', vpress_figure_alt_text( self::chart( $value ), $rows ) );
+	}
+
+	public function test_a_note_on_a_category_the_chart_does_not_draw_is_left_out(): void {
+		// R06 described a note on "Brazil 2010", which its filter removes.
+		$this->assertSame(
+			self::BARS_SENTENCE . ' Annotated: Drawn (Sonora).',
+			$this->annotated(
+				array(
+					array( 'id' => 'a', 'type' => 'point', 'x' => 'Brazil 2010', 'y' => 1, 'label' => 'Not drawn' ),
+					array( 'id' => 'b', 'type' => 'range', 'axis' => 'x', 'from' => 'Jalisco', 'to' => 'Brazil 2010', 'label' => 'Half drawn' ),
+					array( 'id' => 'c', 'type' => 'point', 'x' => 'Sonora', 'y' => 1, 'label' => 'Drawn' ),
+				)
+			)
+		);
+	}
+
+	public function test_a_story_only_note_is_not_in_the_charts_own_description(): void {
+		// Outside a story it is not drawn, so it is not described either.
+		$this->assertSame(
+			self::BARS_SENTENCE . ' Annotated: Everywhere (Sonora).',
+			$this->annotated(
+				array(
+					array( 'id' => 'a', 'type' => 'point', 'x' => 'Jalisco', 'y' => 1, 'label' => 'One step only', 'storyOnly' => true ),
+					array( 'id' => 'b', 'type' => 'point', 'x' => 'Sonora', 'y' => 1, 'label' => 'Everywhere' ),
+				)
+			)
+		);
+	}
+
+	public function test_stacked_bars_say_stacked(): void {
+		$chart = (object) array( 'id' => '1', 'value' => json_encode( array_merge( json_decode( VpressFixtures::CHART_1_VALUE, true ), array( 'stackedBars' => true ) ) ) );
+
+		$this->assertStringEndsWith( 'Stacked by canal, 3 series.', vpress_figure_alt_text( $chart, self::chart_1_rows() ) );
+	}
+
+	public function test_scatter_axes_do_not_share_one_number_format(): void {
+		// R09: "ranges 596.0–149,171.0", the chart's one decimal applied to GDP.
+		$scatter = array(
+			'chart'    => 'scatter',
+			'decimals' => 1,
+			'xAxis'    => array( 'title' => 'GDP per capita', 'type' => 'linear', 'slug' => 'gdp' ),
+			'yAxis'    => array( 'title' => 'Life expectancy', 'type' => 'linear', 'slug' => 'life' ),
+		);
+
+		$this->assertSame(
+			'Scatter plot of Life expectancy against GDP per capita, 2 points; GDP per capita ranges 596–149,171, Life expectancy ranges 52.5–84.0.',
+			vpress_figure_alt_text( self::chart( $scatter ), array( array( 'gdp' => '596', 'life' => '52.5' ), array( 'gdp' => '149171', 'life' => '84' ) ) )
+		);
+	}
+
+	// --- G8: a timeline with several lines describes each one ---------------
+
+	public function test_a_grouped_timeline_describes_each_line_instead_of_adding_them(): void {
+		// R04 said "rose from 17.5 to 30.1": Mexico 24.9 + world 5.2.
+		$value = array_merge( self::timeline(), array( 'groupBy' => array( 'title' => 'Country', 'type' => 'ordinal', 'slug' => 'pais' ), 'decimals' => 1 ) );
+		$rows  = array(
+			array( 'fecha' => '1990-01-01', 'pais' => 'Mexico', 'ventas' => '17.5' ),
+			array( 'fecha' => '1990-01-01', 'pais' => 'World', 'ventas' => '6.1' ),
+			array( 'fecha' => '2023-01-01', 'pais' => 'Mexico', 'ventas' => '24.9' ),
+			array( 'fecha' => '2023-01-01', 'pais' => 'World', 'ventas' => '5.2' ),
+		);
+
+		$this->assertSame(
+			'Line chart of Ventas over Fecha from 1990 to 2023, 2 lines by Country, 4 points. Mexico rose from 17.5 to 24.9; World fell from 6.1 to 5.2.',
+			vpress_figure_alt_text( self::chart( $value ), $rows )
+		);
+	}
+
+	public function test_a_grouped_timeline_that_draws_one_line_reads_as_one_line(): void {
+		// R11's chart is grouped by country and filtered to Mexico.
+		$value = array_merge( self::timeline(), array( 'groupBy' => array( 'title' => 'Country', 'type' => 'ordinal', 'slug' => 'pais' ) ) );
+		$rows  = array(
+			array( 'fecha' => '1950-01-01', 'pais' => 'Mexico', 'ventas' => '6.71' ),
+			array( 'fecha' => '2023-01-01', 'pais' => 'Mexico', 'ventas' => '1.91' ),
+		);
+
+		$this->assertSame(
+			'Line chart of Ventas over Fecha from 1950 to 2023, 2 points; Ventas fell from 6.71 to 1.91.',
+			vpress_figure_alt_text( self::chart( $value ), $rows )
+		);
+	}
+
+	public function test_a_timeline_with_many_lines_names_the_first_five(): void {
+		$value = array_merge( self::timeline(), array( 'groupBy' => array( 'title' => 'Country', 'type' => 'ordinal', 'slug' => 'pais' ) ) );
+		$rows  = array();
+		foreach ( array( 'A', 'B', 'C', 'D', 'E', 'F', 'G' ) as $i => $name ) {
+			$rows[] = array( 'fecha' => '2000-01-01', 'pais' => $name, 'ventas' => (string) $i );
+			$rows[] = array( 'fecha' => '2001-01-01', 'pais' => $name, 'ventas' => (string) ( $i + 1 ) );
+		}
+
+		$text = vpress_figure_alt_text( self::chart( $value ), $rows );
+
+		$this->assertStringContainsString( '7 lines by Country, 14 points.', $text );
+		$this->assertStringEndsWith( 'E rose from 4 to 5; and 2 more lines.', $text );
 	}
 
 	// --- vpress_figure_data_table ------------------------------------------

@@ -217,6 +217,50 @@ function vpress_figure_format_number( $number, array $values ): string {
 }
 
 /**
+ * How many decimals a value was written with ("2.1" → 1, 3925 → 0).
+ *
+ * @param mixed $value Number or numeric string.
+ * @return int 0–10.
+ */
+function vpress_figure_value_decimals( $value ): int {
+	$text = is_string( $value ) ? trim( $value ) : rtrim( rtrim( sprintf( '%.10F', (float) $value ), '0' ), '.' );
+	$dot  = strpos( $text, '.' );
+	if ( false === $dot || false !== stripos( $text, 'e' ) ) {
+		return 0;
+	}
+	return min( 10, strlen( rtrim( substr( $text, $dot + 1 ), '0' ) ) );
+}
+
+/**
+ * A value the author typed (an annotation's position), in the chart's format
+ * but never with fewer decimals than it was written with: with decimals 0,
+ * a line at 2.1 must not read "2".
+ *
+ * @param float|int|string $number Value.
+ * @param array            $values Chart config.
+ * @return string
+ */
+function vpress_figure_format_exact( $number, array $values ): string {
+	$own = vpress_figure_value_decimals( $number );
+	if ( $own > 0 && ( ! isset( $values['decimals'] ) || ! is_numeric( $values['decimals'] ) || (int) $values['decimals'] < $own ) ) {
+		$values['decimals'] = $own;
+	}
+	return vpress_figure_format_number( $number, $values );
+}
+
+/**
+ * A number with no chart formatting: no prefix, suffix or fixed decimals.
+ * For an axis the chart's number format does not describe.
+ *
+ * @param float|int|string $number Value.
+ * @return string
+ */
+function vpress_figure_format_plain( $number ): string {
+	$number = (float) $number;
+	return number_format_i18n( $number, floor( $number ) === $number ? 0 : 2 );
+}
+
+/**
  * Totals of a numeric column per category, in first-seen category order.
  *
  * Several rows per category (one per series when grouped) are combined the
@@ -343,7 +387,7 @@ function vpress_figure_alt_text( object $chart, array $rows ): string {
 	// The whole point of an annotation is the editorial emphasis it carries,
 	// so it has to reach a screen-reader user, who otherwise gets the numbers
 	// and nothing else.
-	$annotations = vpress_figure_alt_annotations( $values, $fmt );
+	$annotations = vpress_figure_alt_annotations( $values, $rows, $x, $y );
 	return '' === $annotations ? $text : $text . ' ' . $annotations;
 }
 
@@ -353,22 +397,65 @@ function vpress_figure_alt_text( object $chart, array $rows ): string {
  * Only labelled annotations are named: an unlabelled rule says nothing a
  * reader could act on, and "(500)" on its own is noise, not emphasis.
  *
- * The position is the annotation's own data-space value — the `value` of a
- * line, the `from`/`to` of a range, the `x` of a point or note — formatted
- * with the chart's own number format when it is numeric.
+ * Each is placed the way the chart draws it (see
+ * vpress_figure_annotation_position()), and one the chart does not draw,
+ * on a category its data does not have, is left out.
  *
- * @param array    $values Chart config.
- * @param callable $fmt    Number formatter.
+ * @param array $values Chart config.
+ * @param array $rows   Rows.
+ * @param array $x      x axis.
+ * @param array $y      y axis.
  * @return string Plain text; escaped on output like the rest of the alt text.
  */
-function vpress_figure_alt_annotations( array $values, callable $fmt ): string {
+function vpress_figure_alt_annotations( array $values, array $rows, array $x, array $y ): string {
+	$annotations = vpress_figure_annotations( $values );
+	if ( empty( $annotations ) ) {
+		return '';
+	}
+
+	$axes  = array(
+		'x' => $x,
+		'y' => $y,
+	);
+	$drawn = array();
+	$dates = array();
+	foreach ( $axes as $key => $axis ) {
+		if ( 'ordinal' === $axis['type'] ) {
+			$drawn[ $key ] = array_flip( vpress_figure_distinct( $rows, $axis['slug'] ) );
+		} elseif ( 'date' === $axis['type'] ) {
+			$dates[ $key ] = vpress_figure_date_labeler( vpress_figure_distinct( $rows, $axis['slug'] ), $values );
+		}
+	}
+
+	// '' for a value with no usable position, null for one the chart does not draw.
+	$label_for = static function ( string $key, $value ) use ( $axes, $drawn, $dates, $values ) {
+		if ( ! is_scalar( $value ) || is_bool( $value ) || '' === trim( (string) $value ) ) {
+			return '';
+		}
+		if ( isset( $drawn[ $key ] ) ) {
+			$category = (string) $value;
+			return isset( $drawn[ $key ][ $category ] ) ? sanitize_text_field( $category ) : null;
+		}
+		if ( isset( $dates[ $key ] ) ) {
+			return sanitize_text_field( $dates[ $key ]( (string) $value ) );
+		}
+		return is_numeric( $value ) ? vpress_figure_format_exact( $value, $values ) : sanitize_text_field( (string) $value );
+	};
+
 	$parts = array();
-	foreach ( vpress_figure_annotations( $values ) as $annotation ) {
+	foreach ( $annotations as $annotation ) {
+		// Not drawn outside a story, so not described either.
+		if ( true === ( $annotation['storyOnly'] ?? null ) ) {
+			continue;
+		}
 		$label = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( (string) ( $annotation['label'] ?? '' ) ) ) );
 		if ( '' === $label ) {
 			continue;
 		}
-		$where = vpress_figure_annotation_position( $annotation, $fmt );
+		$where = vpress_figure_annotation_position( $annotation, $axes, $label_for );
+		if ( null === $where ) {
+			continue;
+		}
 		if ( '' === $where ) {
 			$parts[] = $label;
 			continue;
@@ -415,33 +502,50 @@ function vpress_figure_annotations( array $values ): array {
 }
 
 /**
- * Where one annotation sits, as text ('' when it carries no usable position).
+ * Where one annotation sits, as text.
+ *
+ * - A text note on a category (a country on horizontal bars) names that
+ *   category. On a number or date axis its x and y are only where the label
+ *   is drawn, so "(150,000.0)" would describe the layout: there it is its
+ *   words alone.
+ * - A line sits at its `value`, and a range spans `from`/`to`, on their axis.
+ * - A point is named by its category: the x on vertical bars and timelines,
+ *   the y on horizontal bars, where the categories run down the side.
  *
  * @param array    $annotation One annotation.
- * @param callable $fmt        Number formatter.
- * @return string
+ * @param array    $axes       ['x' => axis, 'y' => axis].
+ * @param callable $label_for  fn( 'x'|'y', value ): string|null.
+ * @return string|null '' when it has no usable position; null when the chart
+ *                     does not draw it.
  */
-function vpress_figure_annotation_position( array $annotation, callable $fmt ): string {
-	$at = static function ( $value ) use ( $fmt ) {
-		if ( ! is_scalar( $value ) || is_bool( $value ) ) {
-			return '';
-		}
-		return is_numeric( $value ) ? $fmt( $value ) : sanitize_text_field( (string) $value );
+function vpress_figure_annotation_position( array $annotation, array $axes, callable $label_for ): ?string {
+	$axis = static function ( $key, string $fallback ): string {
+		return 'x' === $key || 'y' === $key ? $key : $fallback;
 	};
 
-	if ( 'range' === $annotation['type'] ) {
-		$from = $at( $annotation['from'] ?? null );
-		$to   = $at( $annotation['to'] ?? null );
-		if ( '' === $from || '' === $to ) {
-			return '';
-		}
-		/* translators: 1: start of an annotated range, 2: its end. */
-		return sprintf( _x( '%1$s to %2$s', 'annotated range in a chart description', 'vpress' ), $from, $to );
-	}
+	$horizontal = 'linear' === $axes['x']['type'] && 'linear' !== $axes['y']['type'] && '' !== $axes['y']['type'];
+	$category   = $horizontal ? 'y' : 'x';
 
-	// A line is pinned to one axis by its `value`; a point and a note are
-	// named by where along the chart they sit, which is their `x`.
-	return $at( 'line' === $annotation['type'] ? ( $annotation['value'] ?? null ) : ( $annotation['x'] ?? null ) );
+	switch ( $annotation['type'] ) {
+		case 'text':
+			return 'ordinal' === $axes[ $category ]['type'] ? $label_for( $category, $annotation[ $category ] ?? null ) : '';
+		case 'line':
+			return $label_for( $axis( $annotation['axis'] ?? null, 'y' ), $annotation['value'] ?? null );
+		case 'range':
+			$key  = $axis( $annotation['axis'] ?? null, 'x' );
+			$from = $label_for( $key, $annotation['from'] ?? null );
+			$to   = $label_for( $key, $annotation['to'] ?? null );
+			if ( '' === $from || '' === $to ) {
+				return '';
+			}
+			if ( null === $from || null === $to ) {
+				return null;
+			}
+			/* translators: 1: start of an annotated range, 2: its end. */
+			return sprintf( _x( '%1$s to %2$s', 'annotated range in a chart description', 'vpress' ), $from, $to );
+		default:
+			return $label_for( $category, $annotation[ $category ] ?? null );
+	}
 }
 
 /**
@@ -530,12 +634,19 @@ function vpress_figure_alt_bars( array $values, array $rows, array $x, array $y,
 	$group = vpress_figure_axis( $values, 'groupBy' );
 	if ( '' !== $group['slug'] && $group['slug'] !== $category['slug'] ) {
 		$k     = count( vpress_figure_distinct( $rows, $group['slug'] ) );
-		$text .= ' ' . sprintf(
-			/* translators: 1: grouping title, 2: number of series. */
-			_n( 'Grouped by %1$s, %2$s series.', 'Grouped by %1$s, %2$s series.', $k, 'vpress' ),
-			$group['title'],
-			number_format_i18n( $k )
-		);
+		$text .= ' ' . ( empty( $values['stackedBars'] )
+			? sprintf(
+				/* translators: 1: grouping title, 2: number of series. */
+				_n( 'Grouped by %1$s, %2$s series.', 'Grouped by %1$s, %2$s series.', $k, 'vpress' ),
+				$group['title'],
+				number_format_i18n( $k )
+			)
+			: sprintf(
+				/* translators: 1: grouping title, 2: number of series. */
+				_n( 'Stacked by %1$s, %2$s series.', 'Stacked by %1$s, %2$s series.', $k, 'vpress' ),
+				$group['title'],
+				number_format_i18n( $k )
+			) );
 	}
 
 	return $text;
@@ -602,25 +713,102 @@ function vpress_figure_date_formats( array $values ): array {
  * @return array<string,int>|null Timestamp by value.
  */
 function vpress_figure_parse_dates( array $keys, array $formats ): ?array {
-	$utc = new DateTimeZone( 'UTC' );
 	foreach ( $formats as $format ) {
-		$stamps = array();
-		foreach ( $keys as $key ) {
-			// '!' zeroes every field the format does not set, so a value
-			// carrying no time does not inherit the time of this request.
-			$date = DateTime::createFromFormat( '!' . $format, $key, $utc );
-			if ( false === $date || $date->format( $format ) !== $key ) {
-				continue 2;
-			}
-			$stamps[ $key ] = $date->getTimestamp();
+		$stamps = vpress_figure_parse_dates_as( $keys, $format );
+		if ( null !== $stamps ) {
+			return $stamps;
 		}
-		return $stamps;
 	}
 	return null;
 }
 
 /**
- * Timeline: points ordered by x; several series per x are combined.
+ * Timestamps for $keys under one format, or null when any fails to parse.
+ *
+ * @param string[] $keys   Values.
+ * @param string   $format PHP date format.
+ * @return array<string,int>|null
+ */
+function vpress_figure_parse_dates_as( array $keys, string $format ): ?array {
+	$utc    = new DateTimeZone( 'UTC' );
+	$stamps = array();
+	foreach ( $keys as $key ) {
+		// '!' zeroes every field the format does not set, so a value
+		// carrying no time does not inherit the time of this request.
+		$date = DateTime::createFromFormat( '!' . $format, $key, $utc );
+		if ( false === $date || $date->format( $format ) !== $key ) {
+			return null;
+		}
+		$stamps[ $key ] = $date->getTimestamp();
+	}
+	return $stamps;
+}
+
+/**
+ * Turns a date axis's raw values into words: years when every value is 1
+ * January (yearly data, stored as '1990-01-01'), else the site's date
+ * format. The axis is read with ONE format, the first that parses all of
+ * its values, so an ambiguous '01/02/2026' reads the way the axis does.
+ * A value that format cannot read is returned as written.
+ *
+ * @param string[] $keys   The axis's values.
+ * @param array    $values Chart config.
+ * @return callable fn( string ): string
+ */
+function vpress_figure_date_labeler( array $keys, array $values ): callable {
+	$format = null;
+	$stamps = null;
+	foreach ( vpress_figure_date_formats( $values ) as $candidate ) {
+		$stamps = vpress_figure_parse_dates_as( $keys, $candidate );
+		if ( null !== $stamps ) {
+			$format = $candidate;
+			break;
+		}
+	}
+	if ( null === $format ) {
+		return static function ( string $value ): string {
+			return $value;
+		};
+	}
+
+	$yearly = ! empty( $stamps );
+	foreach ( (array) $stamps as $stamp ) {
+		if ( '01-01 00:00:00' !== gmdate( 'm-d H:i:s', $stamp ) ) {
+			$yearly = false;
+			break;
+		}
+	}
+	$out = $yearly ? 'Y' : (string) get_option( 'date_format', 'F j, Y' );
+
+	return static function ( string $value ) use ( $format, $out ): string {
+		$one = vpress_figure_parse_dates_as( array( $value ), $format );
+		return null === $one ? $value : wp_date( $out, $one[ $value ], new DateTimeZone( 'UTC' ) );
+	};
+}
+
+/**
+ * Rose, fell or was flat, from the first value to the last.
+ *
+ * @param float $from First value.
+ * @param float $to   Last value.
+ * @return string
+ */
+function vpress_figure_trend( float $from, float $to ): string {
+	if ( $to > $from ) {
+		/* translators: the value went up over time. */
+		return __( 'rose', 'vpress' );
+	}
+	if ( $to < $from ) {
+		/* translators: the value went down over time. */
+		return __( 'fell', 'vpress' );
+	}
+	/* translators: the value did not change over time. */
+	return __( 'was flat', 'vpress' );
+}
+
+/**
+ * Timeline: points ordered by x, one sentence for one line and a clause per
+ * line when the chart is grouped.
  *
  * The order IS the sentence: it decides which point is first and which is
  * last, and so whether the measure is reported as having risen or fallen.
@@ -630,6 +818,9 @@ function vpress_figure_parse_dates( array $keys, array $formats ): ?array {
  * clause is dropped rather than guessed — a screen-reader user is better
  * served by "3 points" than by a confident wrong direction.
  *
+ * Lines are never added together: a chart of Mexico and the world does not
+ * have a line at their sum.
+ *
  * @param array    $values Chart config.
  * @param array    $rows   Rows.
  * @param array    $x      x axis.
@@ -638,6 +829,12 @@ function vpress_figure_parse_dates( array $keys, array $formats ): ?array {
  * @return string
  */
 function vpress_figure_alt_timeline( array $values, array $rows, array $x, array $y, callable $fmt ): string {
+	// A grouping that draws one line (a filter left one series) reads as one line.
+	$group = vpress_figure_axis( $values, 'groupBy' );
+	if ( '' !== $group['slug'] && $group['slug'] !== $x['slug'] && count( vpress_figure_distinct( $rows, $group['slug'] ) ) > 1 ) {
+		return vpress_figure_alt_timeline_lines( $values, $rows, $x, $y, $group, $fmt );
+	}
+
 	$totals = vpress_figure_totals( $rows, $x['slug'], $y['slug'], $y['func'] );
 	if ( empty( $totals ) ) {
 		return __( 'No data available for this chart.', 'vpress' );
@@ -670,17 +867,7 @@ function vpress_figure_alt_timeline( array $values, array $rows, array $x, array
 	$last   = $keys[ count( $keys ) - 1 ];
 	$y_from = $totals[ $first ];
 	$y_to   = $totals[ $last ];
-
-	if ( $y_to > $y_from ) {
-		/* translators: the value went up over time. */
-		$trend = __( 'rose', 'vpress' );
-	} elseif ( $y_to < $y_from ) {
-		/* translators: the value went down over time. */
-		$trend = __( 'fell', 'vpress' );
-	} else {
-		/* translators: the value did not change over time. */
-		$trend = __( 'was flat', 'vpress' );
-	}
+	$date   = vpress_figure_date_labeler( $keys, $values );
 
 	return sprintf(
 		/* translators: 1: measure title, 2: time axis title, 3: first x value, 4: last x value, 5: number of points, 6: rose/fell/was flat, 7: first value, 8: last value. */
@@ -692,12 +879,120 @@ function vpress_figure_alt_timeline( array $values, array $rows, array $x, array
 		),
 		$y['title'],
 		$x['title'],
-		$first,
-		$last,
+		$date( $first ),
+		$date( $last ),
 		number_format_i18n( count( $keys ) ),
-		$trend,
+		vpress_figure_trend( $y_from, $y_to ),
 		$fmt( $y_from ),
 		$fmt( $y_to )
+	);
+}
+
+/**
+ * A grouped timeline: one clause per line, in first-seen order, the first
+ * five named and the rest counted.
+ *
+ * @param array    $values Chart config.
+ * @param array    $rows   Rows.
+ * @param array    $x      x axis.
+ * @param array    $y      y axis.
+ * @param array    $group  groupBy axis.
+ * @param callable $fmt    Number formatter.
+ * @return string
+ */
+function vpress_figure_alt_timeline_lines( array $values, array $rows, array $x, array $y, array $group, callable $fmt ): string {
+	$series = array();
+	foreach ( vpress_figure_distinct( $rows, $group['slug'] ) as $name ) {
+		$own    = array_values(
+			array_filter(
+				$rows,
+				static function ( $row ) use ( $group, $name ) {
+					return (string) ( $row[ $group['slug'] ] ?? '' ) === $name;
+				}
+			)
+		);
+		$totals = vpress_figure_totals( $own, $x['slug'], $y['slug'], $y['func'] );
+		if ( $totals ) {
+			$series[ $name ] = $totals;
+		}
+	}
+	if ( empty( $series ) ) {
+		return __( 'No data available for this chart.', 'vpress' );
+	}
+
+	$points = 0;
+	$keys   = array();
+	foreach ( $series as $totals ) {
+		$points += count( $totals );
+		$keys   += array_fill_keys( array_map( 'strval', array_keys( $totals ) ), true );
+	}
+	$keys   = array_keys( $keys );
+	$stamps = vpress_figure_parse_dates( array_map( 'strval', $keys ), vpress_figure_date_formats( $values ) );
+
+	$k          = count( $series );
+	$lines_text = sprintf(
+		/* translators: %s: number of lines in a line chart. */
+		_n( '%s line', '%s lines', $k, 'vpress' ),
+		number_format_i18n( $k )
+	);
+	$points_text = sprintf(
+		/* translators: %s: number of points in a line chart. */
+		_n( '%s point', '%s points', $points, 'vpress' ),
+		number_format_i18n( $points )
+	);
+
+	if ( null === $stamps ) {
+		return sprintf(
+			/* translators: 1: measure title, 2: time axis title, 3: "2 lines", 4: grouping title, 5: "4 points". */
+			__( 'Line chart of %1$s over %2$s, %3$s by %4$s, %5$s.', 'vpress' ),
+			$y['title'],
+			$x['title'],
+			$lines_text,
+			$group['title'],
+			$points_text
+		);
+	}
+
+	$by_time = static function ( $a, $b ) use ( $stamps ) {
+		return $stamps[ (string) $a ] <=> $stamps[ (string) $b ];
+	};
+	usort( $keys, $by_time );
+	$date = vpress_figure_date_labeler( array_map( 'strval', $keys ), $values );
+
+	$clauses = array();
+	foreach ( array_slice( $series, 0, 5, true ) as $name => $totals ) {
+		$own = array_map( 'strval', array_keys( $totals ) );
+		usort( $own, $by_time );
+		$from      = $totals[ $own[0] ];
+		$to        = $totals[ $own[ count( $own ) - 1 ] ];
+		$clauses[] = sprintf(
+			/* translators: 1: line name, 2: rose/fell/was flat, 3: first value, 4: last value. */
+			_x( '%1$s %2$s from %3$s to %4$s', 'one line of a line chart', 'vpress' ),
+			(string) $name,
+			vpress_figure_trend( $from, $to ),
+			$fmt( $from ),
+			$fmt( $to )
+		);
+	}
+	if ( $k > 5 ) {
+		$clauses[] = sprintf(
+			/* translators: %s: number of lines not named. */
+			_n( 'and %s more line', 'and %s more lines', $k - 5, 'vpress' ),
+			number_format_i18n( $k - 5 )
+		);
+	}
+
+	return sprintf(
+		/* translators: 1: measure title, 2: time axis title, 3: first x value, 4: last x value, 5: "2 lines", 6: grouping title, 7: "4 points", 8: one clause per line, separated by semicolons. */
+		__( 'Line chart of %1$s over %2$s from %3$s to %4$s, %5$s by %6$s, %7$s. %8$s.', 'vpress' ),
+		$y['title'],
+		$x['title'],
+		$date( (string) $keys[0] ),
+		$date( (string) $keys[ count( $keys ) - 1 ] ),
+		$lines_text,
+		$group['title'],
+		$points_text,
+		implode( '; ', $clauses )
 	);
 }
 
@@ -728,8 +1023,9 @@ function vpress_figure_alt_scatter( array $rows, array $x, array $y, callable $f
 		$y['title'],
 		$x['title'],
 		number_format_i18n( count( $rows ) ),
-		$fmt( min( $xs ) ),
-		$fmt( max( $xs ) ),
+		// The chart's number format describes the measure (y), not x.
+		vpress_figure_format_plain( min( $xs ) ),
+		vpress_figure_format_plain( max( $xs ) ),
 		$fmt( min( $ys ) ),
 		$fmt( max( $ys ) )
 	);

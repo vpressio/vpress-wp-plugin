@@ -75,7 +75,9 @@ function toFilters(raw) {
       const value = (Array.isArray(clause.value) ? clause.value : [])
         .filter((v) => typeof v === 'string' || typeof v === 'number');
       if (!value.length) return null;
-      return { slug, type: clause.type === 'linear' ? 'linear' : 'ordinal', value };
+      // linear and date are ranges ([min, max]); anything else is a list.
+      const type = clause.type === 'linear' || clause.type === 'date' ? clause.type : 'ordinal';
+      return { slug, type, value };
     })
     .filter(Boolean);
 }
@@ -165,7 +167,9 @@ export function applyAnnotationClasses(root, overrides) {
   const nodes = Array.from(root.querySelectorAll('[data-annotation-id]'));
   const state = nodes.map((node) => {
     const id = String(node.getAttribute('data-annotation-id') || '').toLowerCase();
-    const hidden = hide.includes(id) || (allow !== null && !allow.includes(id));
+    // No allow-list: the chart as drawn, where a story-only note stays hidden.
+    const storyOnly = node.getAttribute('data-annotation-story-only') === 'true';
+    const hidden = hide.includes(id) || (allow !== null ? !allow.includes(id) : storyOnly);
     return { node, id, hidden, emphasized: !hidden && emphasize.includes(id) };
   });
 

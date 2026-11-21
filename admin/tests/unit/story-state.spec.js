@@ -97,6 +97,13 @@ describe('normalizeStoryOverrides', () => {
     });
   });
 
+  it('keeps a date range a range', () => {
+    // Coerced to ordinal it became a list of two exact dates.
+    expect(
+      normalizeStoryOverrides({ filters: [{ slug: 'year', type: 'date', value: ['2010-01-01', '2023-01-01'] }] })
+    ).toEqual({ filters: [{ slug: 'year', type: 'date', value: ['2010-01-01', '2023-01-01'] }] });
+  });
+
   it('omits an empty title, filter list or chart type rather than storing a blank', () => {
     expect(normalizeStoryOverrides({ title: '   ', chartType: '', filters: [] })).toEqual({});
   });
@@ -119,6 +126,17 @@ describe('storyQueryKey', () => {
 });
 
 describe('applyAnnotationClasses', () => {
+  it('keeps a story-only note hidden unless the step names it', () => {
+    const svg = chart(['a1', 'a2']);
+    svg.querySelector('[data-annotation-id="a1"]').setAttribute('data-annotation-story-only', 'true');
+
+    applyAnnotationClasses(svg, normalizeStoryOverrides({}));
+    expect(classesOf(svg).map((a) => a.hidden)).toEqual([true, false]);
+
+    applyAnnotationClasses(svg, normalizeStoryOverrides({ show: ['a1'] }));
+    expect(classesOf(svg).map((a) => a.hidden)).toEqual([false, true]);
+  });
+
   it('shows everything when the step names no allow-list', () => {
     const svg = chart(['a1', 'a2']);
     const found = applyAnnotationClasses(svg, normalizeStoryOverrides({}));
