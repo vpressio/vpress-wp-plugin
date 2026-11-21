@@ -1,4 +1,6 @@
 <?php
+defined( 'ABSPATH' ) || exit;
+
 include plugin_dir_path( __FILE__ ) . '../services/dataset.php';
 require_once plugin_dir_path( __FILE__ ) . '../services/class-vpress-sources.php';
 

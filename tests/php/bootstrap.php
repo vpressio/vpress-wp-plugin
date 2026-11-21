@@ -259,12 +259,16 @@ class FakeWpdb {
 		}
 		$query = str_replace( array( "'%s'", '"%s"' ), '%s', $query );
 		return preg_replace_callback(
-			'/%%|%[sdf]/',
+			'/%%|%[sdfi]/',
 			function ( $m ) use ( &$args ) {
 				if ( '%%' === $m[0] ) {
 					return '%';
 				}
 				$value = array_shift( $args );
+				if ( '%i' === $m[0] ) {
+					// wpdb::_escape_identifier_value(): backticks doubled, then quoted.
+					return '`' . str_replace( '`', '``', (string) $value ) . '`';
+				}
 				if ( '%d' === $m[0] ) {
 					return (string) intval( $value );
 				}
@@ -640,6 +644,32 @@ function wp_safe_remote_get( $url, $args = array() ) {
 
 function wp_remote_retrieve_response_code( $response ) {
 	return is_array( $response ) ? ( $response['response']['code'] ?? '' ) : '';
+}
+
+/** wp_remote_get(): same script as wp_safe_remote_get(). */
+function wp_remote_get( $url, $args = array() ) {
+	$GLOBALS['vpress_test_http_calls'][] = array( $url, $args );
+	return call_user_func( $GLOBALS['vpress_test_http'], $url, $args );
+}
+
+/** Header lookup, case-insensitive like WordPress's. */
+function wp_remote_retrieve_header( $response, $header ) {
+	if ( ! is_array( $response ) || empty( $response['headers'] ) ) {
+		return '';
+	}
+	$headers = array_change_key_case( (array) $response['headers'], CASE_LOWER );
+	return $headers[ strtolower( $header ) ] ?? '';
+}
+
+/** wp_get_environment_type(); tests set the value. */
+$GLOBALS['vpress_test_environment'] = 'production';
+
+function wp_get_environment_type() {
+	return $GLOBALS['vpress_test_environment'];
+}
+
+function plugin_dir_url( $file ) {
+	return 'http://example.test/wp-content/plugins/' . basename( dirname( $file ) ) . '/';
 }
 
 function wp_upload_dir() {

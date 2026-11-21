@@ -12,9 +12,15 @@ final class ChartSqlBuilderTest extends TestCase {
 		$this->wpdb = new FakeWpdb();
 	}
 
+	/** The statement as it reaches MySQL: the built template, prepared. */
 	private function build( array $overrides, array $base = array() ) {
+		$query = $this->template( $overrides, $base );
+		return is_wp_error( $query ) ? $query : $this->wpdb->prepare( $query['sql'], $query['args'] );
+	}
+
+	private function template( array $overrides, array $base = array() ) {
 		$body = array_merge( array( 'dataset' => '`vpress_vpress_test_ventas`' ), $base, $overrides );
-		return vpress_build_chart_sql( $body, VpressFixtures::real_columns(), $this->wpdb );
+		return vpress_build_chart_query( $body, VpressFixtures::real_columns() );
 	}
 
 	private function assertWpError( string $code, $result ): void {
@@ -148,5 +154,75 @@ final class ChartSqlBuilderTest extends TestCase {
 
 	public function test_rejects_a_query_with_nothing_selected(): void {
 		$this->assertWpError( 'vpress_empty_query', $this->build( array() ) );
+	}
+
+	public function test_the_template_is_fixed_sql_and_placeholders_only(): void {
+		$query = $this->template(
+			array(
+				'column_head'             => '`estado`',
+				'aggregate_2'             => 'mean',
+				'aggregate_column_2'      => 'ventas',
+				'aggregate_3'             => 'total_count',
+				'aggregate_column_3'      => 'canal',
+				'linear_column_head'      => 'producto',
+				'function_operation_head' => 'max( ventas )',
+				'function_alias_head'     => 'tope',
+				'where'                   => array(
+					array( 'op' => 'IN', 'column' => 'canal', 'value' => array( 'a', 'b' ) ),
+					array( 'op' => 'EQ', 'column' => 'producto', 'value' => "x' OR 1=1 --" ),
+				),
+				'order_by'                => 'tope DESC',
+				'limit'                   => '25',
+			)
+		);
+
+		$this->assertSame(
+			'SELECT f1.%i,AVG(%i) AS %i,COUNT(*) AS %i,f1.%i,(MAX(%i)) AS %i FROM %i as f1 WHERE %i IN (%s, %s) AND %i = %s GROUP BY f1.%i ORDER BY %i DESC LIMIT %d',
+			$query['sql']
+		);
+		$this->assertSame(
+			array( 'estado', 'ventas', 'ventas', 'canal', 'producto', 'ventas', 'tope', 'vpress_vpress_test_ventas', 'canal', 'a', 'b', 'producto', "x' OR 1=1 --", 'estado', 'tope', 25 ),
+			$query['args']
+		);
+	}
+
+	public function test_aggregates_render_as_before(): void {
+		$rendered = array(
+			'sum'         => 'SUM(`ventas`) AS `ventas`',
+			'AVG'         => 'AVG(`ventas`) AS `ventas`',
+			'mean'        => 'AVG(`ventas`) AS `ventas`',
+			'min'         => 'MIN(`ventas`) AS `ventas`',
+			'max'         => 'MAX(`ventas`) AS `ventas`',
+			'count'       => 'COUNT(`ventas`) AS `ventas`',
+			'total_count' => 'COUNT(*) AS `ventas`',
+			' '           => '(`ventas`) AS `ventas`',
+		);
+		foreach ( $rendered as $func => $select ) {
+			$sql = $this->build( array( 'aggregate_head' => $func, 'aggregate_column_head' => 'ventas' ) );
+			$this->assertSame( "SELECT $select FROM `vpress_vpress_test_ventas` as f1", $sql, (string) $func );
+		}
+	}
+
+	public function test_run_chart_query_stops_at_a_builder_error_without_querying(): void {
+		$wpdb            = new FakeWpdb();
+		$GLOBALS['wpdb'] = $wpdb;
+		$wpdb->on( '/^SHOW COLUMNS FROM `vpress_vpress_test_ventas`$/', VpressFixtures::real_columns() );
+
+		$result = vpress_run_chart_query( array( 'dataset' => '`vpress_vpress_test_ventas`', 'column_head' => 'user_pass' ), $wpdb );
+
+		$this->assertWpError( 'vpress_bad_column', $result );
+		$this->assertSame( array( 'SHOW COLUMNS FROM `vpress_vpress_test_ventas`' ), $wpdb->queries );
+	}
+
+	public function test_run_chart_query_prepares_and_runs_the_template(): void {
+		$wpdb            = new FakeWpdb();
+		$GLOBALS['wpdb'] = $wpdb;
+		$wpdb->on( '/^SHOW COLUMNS FROM `vpress_vpress_test_ventas`$/', VpressFixtures::real_columns() );
+		$wpdb->on( '/^SELECT f1/', array( array( 'estado' => 'Jalisco' ) ) );
+
+		$rows = vpress_run_chart_query( array( 'dataset' => '`vpress_vpress_test_ventas`', 'column_head' => 'estado', 'limit' => 3 ), $wpdb, ARRAY_A );
+
+		$this->assertSame( array( array( 'estado' => 'Jalisco' ) ), $rows );
+		$this->assertSame( 'SELECT f1.`estado` FROM `vpress_vpress_test_ventas` as f1 GROUP BY f1.`estado` LIMIT 3', $wpdb->last_query );
 	}
 }

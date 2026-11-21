@@ -1,4 +1,6 @@
 <?php
+defined( 'ABSPATH' ) || exit;
+
 require_once plugin_dir_path( __FILE__ ) . '../services/import.php';
 
 add_action( 'rest_api_init', 'vpress_register_import_routes' );

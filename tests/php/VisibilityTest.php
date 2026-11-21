@@ -52,8 +52,8 @@ final class VisibilityTest extends TestCase {
 
 		$this->assertSame(
 			array(
-				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE permissions = 'public'",
-				"SELECT * FROM wp_vpresscore_charts WHERE permissions = 'public' ORDER BY updated DESC LIMIT 6, 6",
+				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE (0 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '')",
+				"SELECT * FROM wp_vpresscore_charts WHERE (0 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '') ORDER BY updated DESC LIMIT 6, 6",
 			),
 			$this->wpdb->queries
 		);
@@ -65,8 +65,8 @@ final class VisibilityTest extends TestCase {
 
 		$this->assertSame(
 			array(
-				'SELECT COUNT(*) AS total FROM wp_vpresscore_charts',
-				'SELECT * FROM wp_vpresscore_charts ORDER BY updated DESC LIMIT 6, 6',
+				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE (1 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '')",
+				"SELECT * FROM wp_vpresscore_charts WHERE (1 = 1 OR permissions = 'public') AND ('' = '' OR lower(value) LIKE '' OR lower(description) LIKE '' OR lower(tags) LIKE '') ORDER BY updated DESC LIMIT 6, 6",
 			),
 			$this->wpdb->queries
 		);
@@ -77,7 +77,7 @@ final class VisibilityTest extends TestCase {
 
 		$like = "'%x\\' or 1=1 -- 50\\\\%%'";
 		$this->assertSame(
-			"SELECT * FROM wp_vpresscore_charts WHERE permissions = 'public' AND (lower(value) LIKE $like OR lower(description) LIKE $like OR lower(tags) LIKE $like) ORDER BY updated DESC LIMIT 6, 6",
+			"SELECT * FROM wp_vpresscore_charts WHERE (0 = 1 OR permissions = 'public') AND ($like = '' OR lower(value) LIKE $like OR lower(description) LIKE $like OR lower(tags) LIKE $like) ORDER BY updated DESC LIMIT 6, 6",
 			$this->wpdb->queries[1]
 		);
 	}
@@ -95,16 +95,19 @@ final class VisibilityTest extends TestCase {
 	public function test_list_datasets_filters_to_public_for_anonymous_callers(): void {
 		vpress_list_datasets( $this->list_request( 'ven' ) );
 
-		$this->assertSame( "SELECT COUNT(*) AS total FROM wp_vpresscore_datasets as d WHERE d.permissions = 'public' AND (lower(d.slug) LIKE '%ven%' OR lower(d.name) LIKE '%ven%' OR lower(d.description) LIKE '%ven%' OR lower(d.tag) LIKE '%ven%')", $this->wpdb->queries[0] );
-		$this->assertStringEndsWith( "WHERE d.permissions = 'public' AND (lower(d.slug) LIKE '%ven%' OR lower(d.name) LIKE '%ven%' OR lower(d.description) LIKE '%ven%' OR lower(d.tag) LIKE '%ven%') ORDER BY updated DESC LIMIT 6, 6", $this->wpdb->queries[1] );
+		// The public-only switch is bound as 0 (kept) and the search term as %s.
+		$this->assertSame( "SELECT COUNT(*) AS total FROM wp_vpresscore_datasets as d WHERE (0 = 1 OR d.permissions = 'public') AND ('%ven%' = '' OR lower(d.slug) LIKE '%ven%' OR lower(d.name) LIKE '%ven%' OR lower(d.description) LIKE '%ven%' OR lower(d.tag) LIKE '%ven%')", $this->wpdb->queries[0] );
+		$this->assertStringEndsWith( "WHERE (0 = 1 OR d.permissions = 'public') AND ('%ven%' = '' OR lower(d.slug) LIKE '%ven%' OR lower(d.name) LIKE '%ven%' OR lower(d.description) LIKE '%ven%' OR lower(d.tag) LIKE '%ven%') ORDER BY updated DESC LIMIT 6, 6", $this->wpdb->queries[1] );
 	}
 
 	public function test_list_datasets_shows_everything_to_editors(): void {
 		$this->as_editor();
 		vpress_list_datasets( $this->list_request() );
 
-		$this->assertSame( 'SELECT COUNT(*) AS total FROM wp_vpresscore_datasets as d', $this->wpdb->queries[0] );
-		$this->assertStringNotContainsString( 'WHERE', $this->wpdb->queries[1] );
+		// Editors bind 1, which lifts the public-only filter; no search term binds '', which lifts the search.
+		$all = "WHERE (1 = 1 OR d.permissions = 'public') AND ('' = '' OR lower(d.slug) LIKE '' OR lower(d.name) LIKE '' OR lower(d.description) LIKE '' OR lower(d.tag) LIKE '')";
+		$this->assertSame( "SELECT COUNT(*) AS total FROM wp_vpresscore_datasets as d $all", $this->wpdb->queries[0] );
+		$this->assertStringEndsWith( "$all ORDER BY updated DESC LIMIT 6, 6", $this->wpdb->queries[1] );
 	}
 
 	public function test_get_dataset_forbids_a_private_dataset_to_anonymous_callers(): void {
@@ -122,8 +125,8 @@ final class VisibilityTest extends TestCase {
 		vpress_datasets_charts( new FakeRestRequest( array( 'id' => '2' ) ) );
 		$this->assertSame(
 			array(
-				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE dataset_id = 2 AND permissions = 'public'",
-				"SELECT * FROM wp_vpresscore_charts WHERE dataset_id = 2 AND permissions = 'public' ORDER BY updated DESC LIMIT 10",
+				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE dataset_id = 2 AND (0 = 1 OR permissions = 'public')",
+				"SELECT * FROM wp_vpresscore_charts WHERE dataset_id = 2 AND (0 = 1 OR permissions = 'public') ORDER BY updated DESC LIMIT 10",
 			),
 			$this->queries_matching( self::CHART_LIST_SQL )
 		);
@@ -135,8 +138,8 @@ final class VisibilityTest extends TestCase {
 
 		$this->assertSame(
 			array(
-				'SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE dataset_id = 9',
-				'SELECT * FROM wp_vpresscore_charts WHERE dataset_id = 9 ORDER BY updated DESC LIMIT 10',
+				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE dataset_id = 9 AND (1 = 1 OR permissions = 'public')",
+				"SELECT * FROM wp_vpresscore_charts WHERE dataset_id = 9 AND (1 = 1 OR permissions = 'public') ORDER BY updated DESC LIMIT 10",
 			),
 			$this->queries_matching( self::CHART_LIST_SQL )
 		);
@@ -158,8 +161,8 @@ final class VisibilityTest extends TestCase {
 
 		$this->assertSame(
 			array(
-				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE dataset_id = 10 AND permissions = 'public'",
-				"SELECT * FROM wp_vpresscore_charts WHERE dataset_id = 10 AND permissions = 'public' ORDER BY updated DESC LIMIT 10",
+				"SELECT COUNT(*) AS total FROM wp_vpresscore_charts WHERE dataset_id = 10 AND (0 = 1 OR permissions = 'public')",
+				"SELECT * FROM wp_vpresscore_charts WHERE dataset_id = 10 AND (0 = 1 OR permissions = 'public') ORDER BY updated DESC LIMIT 10",
 			),
 			$this->queries_matching( self::CHART_LIST_SQL )
 		);

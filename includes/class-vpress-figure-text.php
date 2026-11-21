@@ -92,7 +92,7 @@ function vpress_figure_title( $chart ): string {
  * Uses the same path as an anonymous `/chart/query` for a saved chart: the
  * dataset row by `chart.dataset_id`, `vpress_query_body_from_context()`, the
  * quoted physical table from the dataset slug, and the strict
- * `vpress_build_chart_sql()` against the table's real columns. The caller has
+ * `vpress_run_chart_query()` against the table's real columns. The caller has
  * already decided the visitor may see the chart (`vpress_get_public_chart()`).
  * Cached per request by chart id.
  *
@@ -120,7 +120,7 @@ function vpress_figure_rows( object $chart ) {
  * @return array|WP_Error
  */
 function vpress_figure_query_rows( $chart, $wpdb ) {
-	if ( ! function_exists( 'vpress_build_chart_sql' ) || ! function_exists( 'vpress_query_body_from_context' ) ) {
+	if ( ! function_exists( 'vpress_run_chart_query' ) || ! function_exists( 'vpress_query_body_from_context' ) ) {
 		return new WP_Error( 'vpress_query_unavailable', __( 'The chart query service is not loaded.', 'vpress' ) );
 	}
 
@@ -151,12 +151,10 @@ function vpress_figure_query_rows( $chart, $wpdb ) {
 		$body['limit'] = VPRESS_FIGURE_QUERY_MAX_ROWS;
 	}
 
-	$sql = vpress_build_chart_sql( $body, vpress_guard_columns( $table ), $wpdb );
-	if ( is_wp_error( $sql ) ) {
-		return $sql;
+	$rows = vpress_run_chart_query( $body, $wpdb, ARRAY_A );
+	if ( is_wp_error( $rows ) ) {
+		return $rows;
 	}
-
-	$rows = $wpdb->get_results( $sql, ARRAY_A );
 	if ( $wpdb->last_error ) {
 		return new WP_Error( 'db_error', (string) $wpdb->last_error );
 	}

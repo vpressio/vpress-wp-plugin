@@ -71,7 +71,7 @@ if ( ! defined( 'VPRESS_PLUGIN_DIR' ) ) {
  * The code that runs during plugin activation.
  * This action is documented in includes/class-vpress-activator.php
  */
-function activate_vpress() {
+function vpress_activate() {
 	require_once plugin_dir_path( __FILE__ ) . 'includes/class-vpress-activator.php';
 	Vpress_Activator::create_tables();
 	Vpress_Activator::create_uploads_folder();
@@ -83,13 +83,13 @@ function activate_vpress() {
  * The code that runs during plugin deactivation.
  * This action is documented in includes/class-vpress-deactivator.php
  */
-function deactivate_vpress() {
+function vpress_deactivate() {
 	require_once plugin_dir_path( __FILE__ ) . 'includes/class-vpress-deactivator.php';
 	Vpress_Deactivator::deactivate();
 }
 
-register_activation_hook( __FILE__, 'activate_vpress' );
-register_deactivation_hook( __FILE__, 'deactivate_vpress' );
+register_activation_hook( __FILE__, 'vpress_activate' );
+register_deactivation_hook( __FILE__, 'vpress_deactivate' );
 
 /**
  * The core plugin class that is used to define internationalization,
@@ -106,10 +106,10 @@ require plugin_dir_path( __FILE__ ) . 'includes/class-vpress.php';
  *
  * @since    0.1.0
  */
-function run_vpress() {
+function vpress_run() {
 
 	$plugin = new Vpress();
 	$plugin->run();
 
 }
-run_vpress();
+vpress_run();
