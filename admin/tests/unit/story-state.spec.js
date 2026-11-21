@@ -97,6 +97,13 @@ describe('normalizeStoryOverrides', () => {
     });
   });
 
+  it('keeps a date range a range', () => {
+    // Coerced to ordinal it became a list of two exact dates.
+    expect(
+      normalizeStoryOverrides({ filters: [{ slug: 'year', type: 'date', value: ['2010-01-01', '2023-01-01'] }] })
+    ).toEqual({ filters: [{ slug: 'year', type: 'date', value: ['2010-01-01', '2023-01-01'] }] });
+  });
+
   it('omits an empty title, filter list or chart type rather than storing a blank', () => {
     expect(normalizeStoryOverrides({ title: '   ', chartType: '', filters: [] })).toEqual({});
   });

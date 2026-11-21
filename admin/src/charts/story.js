@@ -75,7 +75,9 @@ function toFilters(raw) {
       const value = (Array.isArray(clause.value) ? clause.value : [])
         .filter((v) => typeof v === 'string' || typeof v === 'number');
       if (!value.length) return null;
-      return { slug, type: clause.type === 'linear' ? 'linear' : 'ordinal', value };
+      // linear and date are ranges ([min, max]); anything else is a list.
+      const type = clause.type === 'linear' || clause.type === 'date' ? clause.type : 'ordinal';
+      return { slug, type, value };
     })
     .filter(Boolean);
 }

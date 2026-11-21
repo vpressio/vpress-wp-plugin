@@ -255,6 +255,14 @@ final class StoryBlockTest extends TestCase {
 		);
 	}
 
+	public function test_a_date_range_filter_stays_a_range(): void {
+		// Coerced to ordinal it became IN ('2010-01-01', '2023-01-01'): two days.
+		$this->assertSame(
+			array( 'filters' => array( array( 'slug' => 'year', 'type' => 'date', 'value' => array( '2010-01-01', '2023-01-01' ) ) ) ),
+			vpress_story_overrides( array( 'filters' => array( array( 'slug' => 'year', 'type' => 'date', 'value' => array( '2010-01-01', '2023-01-01' ) ) ) ) )
+		);
+	}
+
 	/* ------------------------------------------------------------- render */
 
 	public function test_render_prints_the_figure_then_every_step_in_order(): void {

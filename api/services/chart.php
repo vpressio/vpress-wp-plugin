@@ -376,6 +376,14 @@ function vpress_chart_sql_filter( $clause, array $allowed_columns, array &$args 
 			return $bad;
 		}
 		array_push( $args, $column, $value[0], $value[1] );
+		// Imported columns are TEXT, so a range of numbers compared as text
+		// is wrong: '149171' sorts between '0' and '20000'. Numeric bounds
+		// compare as numbers; a blank cell is NULL and falls outside every
+		// range. Anything else (ISO dates) keeps the text comparison, which
+		// orders it correctly.
+		if ( is_numeric( $value[0] ) && is_numeric( $value[1] ) ) {
+			return "CAST(NULLIF(TRIM(%i), '') AS DECIMAL(65,10)) BETWEEN CAST(%s AS DECIMAL(65,10)) AND CAST(%s AS DECIMAL(65,10))";
+		}
 		return '%i BETWEEN %s AND %s';
 	}
 	if ( 'IN' === $op ) {
