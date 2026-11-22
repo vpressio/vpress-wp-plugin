@@ -137,3 +137,35 @@ describe('notes on an axis that fits the data', () => {
     expect(fakeVm().axisIncludes('y')).toEqual([]);
   });
 });
+
+describe('dbox 0.1.9 workarounds', () => {
+  function twoCharts() {
+    document.body.innerHTML =
+      '<div id="a"><svg><g class="x axis"><g class="tick"><text>1990</text></g></g><text class="dbox-label">1</text></svg></div>' +
+      '<div id="b"><svg><g class="x axis"><g class="tick"><text>2000</text></g></g><text class="dbox-label">2</text></svg></div>';
+  }
+
+  it('touch only their own chart, not every chart on the page', () => {
+    twoCharts();
+    const vm = fakeVm({ editorialDbox: false, id: 'a', chartConfig: { ...base, chart: 'heatmap' } });
+    vm.legacyDomTweaks();
+    expect(document.querySelector('#a .dbox-label').style.fill).toBe('white');
+    expect(document.querySelector('#b .dbox-label').style.fill).toBe('');
+  });
+
+  it('shift only their own timeline\'s ticks', () => {
+    twoCharts();
+    const vm = fakeVm({ editorialDbox: false, id: 'a' });
+    vm.legacyDomTweaks();
+    expect(document.querySelector('#a .tick text').getAttribute('dy')).toBe('20');
+    expect(document.querySelector('#b .tick text').getAttribute('dy')).toBeNull();
+  });
+
+  it('do nothing with the restyled dbox, which draws these itself', () => {
+    twoCharts();
+    const vm = fakeVm({ editorialDbox: true, id: 'a', chartConfig: { ...base, chart: 'heatmap' } });
+    vm.legacyDomTweaks();
+    expect(document.querySelector('#a .dbox-label').style.fill).toBe('');
+    expect(document.querySelector('#a .tick text').getAttribute('dy')).toBeNull();
+  });
+});

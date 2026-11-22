@@ -685,9 +685,7 @@ export default {
               chart._svg.selectAll('.dbox-label').style('display', 'none');
             }
 
-            if(vm.chartConfig.chart === 'heatmap') {
-              selectAll('.dbox-label').style('fill', 'white')
-            }
+            vm.legacyDomTweaks();
             /** Rotate x axis ticks texts */
             chart._svg.selectAll('.x.axis .tick text').each(function() {
               if (
@@ -763,9 +761,7 @@ export default {
 
       // Update position for axes only for timeline
       if (this.chartConfig.chart === 'timeline') {
-        // Timeline
-        selectAll('.x.axis .tick text').attr('dy', 20);
-        selectAll('.y.axis .tick text').attr('dx', -10);
+        // (Tick offsets for dbox 0.1.9 moved to legacyDomTweaks().)
 
         // Remove monthly ticks if variable is year-defined
         if (this.selectedQuestion && this.selectedQuestion['minorFrequency'] === 'anual') {
@@ -822,6 +818,24 @@ export default {
         // dbox 0.1.9: rank classes from the first five colours, rounded
         // cells, and every value drawn (the load handler hides them).
         hm.borderRadius(2).colors(this.chartConfig.colors.slice(0, 5));
+      }
+    },
+    /**
+     * Workarounds for dbox 0.1.9's own drawing: white heatmap values, and
+     * timeline tick labels nudged off the axis. The restyled dbox draws these
+     * itself (a heatmap value's ink is chosen per cell), so they run only
+     * with 0.1.9, and only on this chart: they used to select every chart on
+     * the page.
+     */
+    legacyDomTweaks() {
+      if (this.editorialDbox) return;
+      const root = select(`#${this.id}`);
+      if (this.chartConfig.chart === 'heatmap') {
+        root.selectAll('.dbox-label').style('fill', 'white');
+      }
+      if (this.chartConfig.chart === 'timeline') {
+        root.selectAll('.x.axis .tick text').attr('dy', 20);
+        root.selectAll('.y.axis .tick text').attr('dx', -10);
       }
     },
     /**
