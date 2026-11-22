@@ -21,6 +21,23 @@ const packageOf = (id) => {
   return match ? match[1].replace('\\', '/') : null;
 };
 
+// A local dbox build (VPRESS_DBOX_DIST) runs against the installed
+// @dboxjs/core's dependencies, so the only thing that changes is dbox's own
+// code. Resolved from its own folder it would pick up that checkout's d3,
+// lodash and so on: a lockfile-pinned d3-time 1.0.8 there labels the 1920
+// tick of a Chilean-timezone time axis ":00" where the site shows "1920".
+const localDbox = process.env.VPRESS_DBOX_DIST ? realpathSync(process.env.VPRESS_DBOX_DIST) : null;
+const installedDbox = here('./node_modules/@dboxjs/core/dist/dbox.js');
+const localDboxDeps = {
+  name: 'vpress-local-dbox-deps',
+  enforce: 'pre',
+  resolveId(source, importer, options) {
+    if (!localDbox || !importer || importer.split('?')[0] !== localDbox) return null;
+    if (/^[./\\\0]/.test(source)) return null;
+    return this.resolve(source, installedDbox, { ...options, skipSelf: true });
+  }
+};
+
 export default defineConfig(({ mode }) => ({
   // Relative base: the bundle resolves its fonts/images from its own URL, so
   // it works whatever folder the plugin is installed under. The old absolute
@@ -28,7 +45,7 @@ export default defineConfig(({ mode }) => ({
   // (MDI icon font, btn-beta.png, db-gear.svg, map.svg…) on any install not
   // named exactly "vpress" — e.g. this repo's own vpress-wp-plugin checkout.
   base: mode === 'production' ? './' : '/',
-  plugins: [vue(), cssPerEntry(), assertEntryCss()],
+  plugins: [localDboxDeps, vue(), cssPerEntry(), assertEntryCss()],
   resolve: {
     alias: [
       { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
@@ -111,6 +128,8 @@ export default defineConfig(({ mode }) => ({
           // into chunk-vendors, dragging it into every chunk that wraps CJS.
           // chunk-vue is loaded by both entries anyway.
           if (id === '\0commonjsHelpers.js') return 'chunk-vue';
+          // A local dbox build sits outside node_modules; it is still dbox.
+          if (localDbox && id.split('?')[0] === localDbox) return 'chunk-viz';
           const pkg = packageOf(id);
           if (!pkg) return undefined;
           if (pkg === 'vuetify' || pkg.startsWith('@mdi/')) return 'chunk-vuetify';
