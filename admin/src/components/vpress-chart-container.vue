@@ -62,6 +62,7 @@ import {
   scatter,
   bars
 } from '@dboxjs/core';
+import { DBOX_EDITORIAL } from '../utils/dboxEditorial.js';
 
 let uidCounter = 0;
 
@@ -72,21 +73,9 @@ const THEME_BACKGROUND = { light: '#ffffff', dark: '#1e1e1e' };
 // Sequential scales encode value in lightness; shifting them would change
 // what the colour says, so only categorical palettes are adjusted.
 const SEQUENTIAL_CHARTS = ['heatmap', 'map'];
+/** Colour scales dbox's heatmap draws (see heatmapColorScale). */
+const HEATMAP_SCALES = ['sequential', 'diverging', 'quantile'];
 
-/**
- * Whether the dbox build is the restyled one (dboxjs/core#75), which has
- * legendScrollHint(). With dbox 0.1.9 Vpress keeps today's behaviour in full:
- * a partial switch (a fitted axis without notes on it, labels off with no
- * line names) would be worse than either.
- */
-const DBOX_EDITORIAL = (() => {
-  try {
-    const probe = chart({ size: { width: 0, height: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 } } });
-    return typeof probe.legendScrollHint === 'function';
-  } catch (e) {
-    return false;
-  }
-})();
 
 /**
  * The style Vpress gave dbox 0.1.9, whose own defaults draw white text (they
@@ -825,12 +814,33 @@ export default {
         .colorLegend(this.legendDisplay.title)
         .sortBy({ x: 'asc', y: 'desc' });
       if (this.editorialDbox) {
-        hm.colors(this.chartConfig.colors).labels(this.labelsOn());
+        const scale = this.heatmapColorScale();
+        hm.colorScale(scale.type, { midpoint: scale.midpoint })
+          .colors(scale.colors)
+          .labels(this.labelsOn());
       } else {
         // dbox 0.1.9: rank classes from the first five colours, rounded
         // cells, and every value drawn (the load handler hides them).
         hm.borderRadius(2).colors(this.chartConfig.colors.slice(0, 5));
       }
+    },
+    /**
+     * The author's colour scale for a heatmap (G10), cleaned: a type dbox
+     * knows (continuous by default), a numeric midpoint for a diverging
+     * scale, and the colours, reversed on request (a copy: the saved palette
+     * is left as it is).
+     * @returns {{type: string, midpoint: number, colors: string[]}}
+     */
+    heatmapColorScale() {
+      const saved = this.chartConfig.colorScale || {};
+      const type = HEATMAP_SCALES.includes(saved.type) ? saved.type : 'sequential';
+      const midpoint = Number(saved.midpoint);
+      const colors = [...(this.chartConfig.colors || [])];
+      return {
+        type,
+        midpoint: Number.isFinite(midpoint) ? midpoint : 0,
+        colors: saved.reverse ? colors.reverse() : colors
+      };
     },
     drawSpineplot() {
       const sp = this.chart.layer(spineplot);

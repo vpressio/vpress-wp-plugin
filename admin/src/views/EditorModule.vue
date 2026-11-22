@@ -66,6 +66,12 @@
             <VpressExpansionPanel panelTitle="COLOR DE GRÁFICAS">
               <VpressColorSelection />
             </VpressExpansionPanel>
+            <VpressExpansionPanel
+              v-if="showColorScale"
+              panel-title="ESCALA DE COLOR"
+            >
+              <VpressConfigColorScale />
+            </VpressExpansionPanel>
             <VpressExpansionPanel panelTitle="ANOTACIONES">
               <VpressConfigAnnotations />
             </VpressExpansionPanel>
@@ -136,6 +142,8 @@ import VpressExpansionPanel from '../components/vpress-expansion-panel.vue'
 import VpressInputControl from '../components/vpress-config-input.vue'
 import VpressColorSelection from '../components/vpress-config-color-selection.vue'
 import VpressConfigAnnotations from '../components/vpress-config-annotations.vue'
+import VpressConfigColorScale from '../components/vpress-config-color-scale.vue'
+import { DBOX_EDITORIAL } from '../utils/dboxEditorial.js'
 import { loaderMixin } from '../mixins/index.js'
 import { useNotificationsStore } from '../store/index.js'
 import db1PurpleIcon from '../assets/images/db1-purple.svg'
@@ -154,7 +162,8 @@ export default {
     VpressExpansionPanel,
     VpressInputControl,
     VpressColorSelection,
-    VpressConfigAnnotations
+    VpressConfigAnnotations,
+    VpressConfigColorScale
   },
   data() {
     return {
@@ -172,6 +181,11 @@ export default {
     },
     themeSwitchColor() {
       return this.theme  ? 'black' : '';
+    },
+    // Only heatmaps have a colour scale, and only the restyled dbox draws it.
+    showColorScale() {
+      const values = this.editorStore.chart;
+      return DBOX_EDITORIAL && !!values && values.chart === 'heatmap';
     },
   },
   methods: {

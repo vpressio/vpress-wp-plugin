@@ -22,5 +22,8 @@ export default {
   opacity: 1,
   theme: '',
   labels: false,
+  // Heatmaps: how values map to colours (G10). 'sequential' (continuous),
+  // 'diverging' (centred on midpoint) or 'quantile' (rank classes).
+  colorScale: { type: 'sequential', midpoint: 0, reverse: false },
   colors: ['#40348c', '#842f8e', '#ba2982', '#e2346d', '#fc5353', '#ff7b33', '#ffa600']
 }
