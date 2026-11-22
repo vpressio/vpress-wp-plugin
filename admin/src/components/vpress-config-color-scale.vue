@@ -49,7 +49,7 @@ import { editorMixin } from '../mixins/index.js'
 
 const OPTIONS = [
   { value: 'sequential', label: 'Continua', explain: 'Cada valor recibe su propio tono, del primer color al último.' },
-  { value: 'diverging', label: 'Divergente', explain: 'Dos tonos que se alejan de un valor central: abajo y arriba de él.' },
+  { value: 'diverging', label: 'Divergente', explain: 'Dos tonos que se alejan de un valor central: abajo y arriba de él. Funciona con una paleta divergente (Color de gráficas).' },
   { value: 'quantile', label: 'Por rangos', explain: 'Cinco grupos con el mismo número de celdas: el color indica el rango, no el valor.' }
 ]
 
