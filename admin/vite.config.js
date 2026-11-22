@@ -26,7 +26,11 @@ const packageOf = (id) => {
 // code. Resolved from its own folder it would pick up that checkout's d3,
 // lodash and so on: a lockfile-pinned d3-time 1.0.8 there labels the 1920
 // tick of a Chilean-timezone time axis ":00" where the site shows "1920".
-const localDbox = process.env.VPRESS_DBOX_DIST ? realpathSync(process.env.VPRESS_DBOX_DIST) : null;
+// The restyled dbox build vendored in admin/vendor/dboxjs-core (see its
+// README) is used whenever it is there; VPRESS_DBOX_DIST still wins.
+const vendoredDbox = here('./vendor/dboxjs-core/dbox.js');
+const dboxBuild = process.env.VPRESS_DBOX_DIST || (existsSync(vendoredDbox) ? vendoredDbox : null);
+const localDbox = dboxBuild ? realpathSync(dboxBuild) : null;
 const installedDbox = here('./node_modules/@dboxjs/core/dist/dbox.js');
 const localDboxDeps = {
   name: 'vpress-local-dbox-deps',
@@ -56,7 +60,7 @@ export default defineConfig(({ mode }) => ({
       {
         find: '@dboxjs/core',
         replacement:
-          process.env.VPRESS_DBOX_DIST ||
+          localDbox ||
           fileURLToPath(new URL('./node_modules/@dboxjs/core/dist/dbox.js', import.meta.url))
       },
       // dbox require()s the bare `leaflet` at load time; hand it a bridge
@@ -100,9 +104,7 @@ export default defineConfig(({ mode }) => ({
     commonjsOptions: {
       // A local dbox (VPRESS_DBOX_DIST) lives outside node_modules but is the
       // same UMD bundle, so it needs the same CommonJS interop.
-      include: [/node_modules/, /leaflet-bridge\.cjs$/].concat(
-        process.env.VPRESS_DBOX_DIST ? [process.env.VPRESS_DBOX_DIST] : []
-      )
+      include: [/node_modules/, /leaflet-bridge\.cjs$/].concat(localDbox ? [localDbox] : [])
     },
     rollupOptions: {
       input: {
