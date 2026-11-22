@@ -34,11 +34,13 @@ export default defineConfig(({ mode }) => ({
       { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
       // @dboxjs/core's package.json "module" points to a dist/dbox.mjs that
       // was never published — resolve straight to the real UMD build.
+      // VPRESS_DBOX_DIST (an absolute path to a dbox.js build) swaps in a
+      // local dbox checkout, for developing dbox against Vpress.
       {
         find: '@dboxjs/core',
-        replacement: fileURLToPath(
-          new URL('./node_modules/@dboxjs/core/dist/dbox.js', import.meta.url)
-        )
+        replacement:
+          process.env.VPRESS_DBOX_DIST ||
+          fileURLToPath(new URL('./node_modules/@dboxjs/core/dist/dbox.js', import.meta.url))
       },
       // dbox require()s the bare `leaflet` at load time; hand it a bridge
       // object instead so leaflet itself is only downloaded for map charts.
@@ -79,7 +81,11 @@ export default defineConfig(({ mode }) => ({
     sourcemap: false,
     cssCodeSplit: true,
     commonjsOptions: {
-      include: [/node_modules/, /leaflet-bridge\.cjs$/]
+      // A local dbox (VPRESS_DBOX_DIST) lives outside node_modules but is the
+      // same UMD bundle, so it needs the same CommonJS interop.
+      include: [/node_modules/, /leaflet-bridge\.cjs$/].concat(
+        process.env.VPRESS_DBOX_DIST ? [process.env.VPRESS_DBOX_DIST] : []
+      )
     },
     rollupOptions: {
       input: {

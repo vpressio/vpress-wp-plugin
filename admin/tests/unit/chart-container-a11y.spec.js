@@ -140,7 +140,9 @@ describe('vpress-chart-container palette and labels', () => {
     expect(computed.palette.call({ chartConfig: { ...chart1, colors: named } })).toBe(named);
   });
 
-  it('forces direct labels when more than one series shares the plot', () => {
+  it('with dbox 0.1.9, forces direct labels when more than one series shares the plot', () => {
+    // That build cannot name lines at their ends; the restyled dbox can, and
+    // then labels follow the author alone (chart-container-dbox-defaults.spec).
     expect(fakeVm().labelsOn()).toBe(true);
     expect(fakeVm({ groupByOptions: [] }).labelsOn()).toBe(false);
     expect(fakeVm({ groupByOptions: ['Web'] }).labelsOn()).toBe(false);

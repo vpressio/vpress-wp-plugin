@@ -73,6 +73,96 @@ const THEME_BACKGROUND = { light: '#ffffff', dark: '#1e1e1e' };
 // what the colour says, so only categorical palettes are adjusted.
 const SEQUENTIAL_CHARTS = ['heatmap', 'map'];
 
+/**
+ * Whether the dbox build is the restyled one (dboxjs/core#75), which has
+ * legendScrollHint(). With dbox 0.1.9 Vpress keeps today's behaviour in full:
+ * a partial switch (a fitted axis without notes on it, labels off with no
+ * line names) would be worse than either.
+ */
+const DBOX_EDITORIAL = (() => {
+  try {
+    const probe = chart({ size: { width: 0, height: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 } } });
+    return typeof probe.legendScrollHint === 'function';
+  } catch (e) {
+    return false;
+  }
+})();
+
+/**
+ * The style Vpress gave dbox 0.1.9, whose own defaults draw white text (they
+ * were made for a dark background). Only used with that build: the restyled
+ * dbox (dboxjs/core#75) has defaults meant to be kept.
+ */
+const LEGACY_DBOX_STYLE = {
+  yAxis: {
+    enabled: true,
+    axis: {
+      strokeWidth: 3,
+      strokeColor: '#5F6C6C',
+      strokeOpacity: 0,
+      paddingTick: 0,
+    },
+    ticks: {
+      strokeWidth: 1,
+      strokeColor: '#929D9E',
+      grid: 'straight',
+      opacity: 0.6,
+      rotate: 30
+    },
+    labels: {
+      fontSize: 12,
+      fontWeight: 600,
+      textColor: '#666',
+      textAnchor: 'end',
+    },
+    title: {
+      fontSize: 17,
+      fontWeight: 600,
+      textColor: '#666',
+      textAnchor: 'middle',
+      // rotation
+      // text align or position
+    },
+  },
+  xAxis: {
+    enabled: true,
+    axis: {
+      strokeWidth: 3,
+      strokeColor: '#5F6C6C',
+      strokeOpacity: 1, //???
+      paddingTick: 5,
+    },
+    ticks: {
+      strokeWidth: 1,
+      strokeColor: '#5F6C6C',
+      // ticksize
+    },
+    labels: {
+      fontSize: 15,
+      fontWeight: 400,
+      textColor: '#666',
+      textAnchor: 'middle',
+    },
+    title: {
+      fontSize: 10,
+      fontWeight: 600,
+      textColor: '#666',
+      textAnchor: 'middle',
+      // text align
+    },
+  },
+  legend:{
+      text: {
+      textColor: '#000',
+      fontSize: '12px',
+      fontWeight: 600,
+    },
+  },
+  chart: {
+    backgroundColor: ''
+  }
+};
+
 export default {
   name: 'VpressChartContainer',
   emits: ['chart_loaded', 'chart_error'],
@@ -185,6 +275,10 @@ export default {
     this.vizInitValidator()
   },
   computed: {
+    /** The restyled dbox is installed (see DBOX_EDITORIAL). */
+    editorialDbox() {
+      return DBOX_EDITORIAL;
+    },
     chartTitle() {
       return (chartValue, defaultValue) => this.chartConfig[chartValue] !== ''
         ? this.chartConfig[chartValue]
@@ -464,11 +558,14 @@ export default {
       if (minimum < 0) {
         return false;
       } else {
-        return (
-          (this.chartConfig.chart === 'scatter' && axis.type === 'linear') ||
-          (this.chartConfig.chart === 'bars' && axis.type === 'linear') ||
-          (this.chartConfig.chart === 'timeline' && axis.type === 'linear')
-        );
+        // Bars start at zero because their length is the value. Lines and
+        // scatters fit their data, so a range from 48 to 65 fills the chart
+        // instead of its top quarter (G20); that needs the restyled dbox,
+        // which also keeps the author's notes on the axis.
+        if (!this.editorialDbox) {
+          return ['scatter', 'bars', 'timeline'].includes(this.chartConfig.chart) && axis.type === 'linear';
+        }
+        return this.chartConfig.chart === 'bars' && axis.type === 'linear';
       }
     },
     drawChart() {
@@ -494,7 +591,7 @@ export default {
         formatPreffix: this.chartConfig.preffix || '',
         formatSuffix: this.chartConfig.suffix || '',
         decimals: this.chartConfig.decimals,
-        legendEnabled: this.windowWidth >= tabletWidth || this.iframe ? true : false,
+        legendEnabled: (this.windowWidth >= tabletWidth || this.iframe ? true : false) && this.publicLegend(),
         //legendEnabled: false,
         size: {
           width: this.width,
@@ -515,6 +612,7 @@ export default {
               ? 'linear'
               : 'band',
           minZero: this.currentMinZero(this.chartConfig.xAxis),
+          include: this.axisIncludes('x'),
           formatPreffix: this.chartConfig.preffix || '',
           formatSuffix: this.chartConfig.suffix || '',
           text: this.chartConfig.xAxis.title,
@@ -544,6 +642,7 @@ export default {
               : false,
           scale: this.chartConfig.yAxis.type === 'linear' ? 'linear' : 'band',
           minZero: this.currentMinZero(this.chartConfig.yAxis),
+          include: this.axisIncludes('y'),
           labels: {
             fontSize: 5
           },
@@ -592,12 +691,6 @@ export default {
                 }
               });
             }
-            /** Rotate labels for "Año" in bars */
-            if (chart._config.x === 'Año' && vm.chartConfig.chart === 'bars') {
-              chart._svg
-                .selectAll('.x.axis .tick text')
-                .attr('transform', 'translate(-14, 18)rotate(-90)');
-            }
             /** Hide labels if are not set as visible (multi-series keeps them, see labelsOn) */
             if (!vm.labelsOn()) {
               chart._svg.selectAll('.dbox-label').style('display', 'none');
@@ -640,7 +733,11 @@ export default {
       if (this.chartConfig.chart !== 'heatmap') {
         this.chart.legend(vm.legendOptions);
         this.chart.legendTitle(vm.legendDisplay.title);
-        this.chart.legendType('checkbox');
+        // Checkboxes filter series while authoring; a published chart gets
+        // the restyled dbox's plain key.
+        if (!this.iframe || !this.editorialDbox) {
+          this.chart.legendType('checkbox');
+        }
       }
 
       switch (this.chartConfig.chart) {
@@ -670,79 +767,10 @@ export default {
           break;
       }
 
-      this.chart
-        .addStyle(
-          {
-          yAxis: {
-            enabled: true,
-            axis: {
-              strokeWidth: 3,
-              strokeColor: '#5F6C6C',
-              strokeOpacity: 0,
-              paddingTick: 0,
-            },
-            ticks: {
-              strokeWidth: 1,
-              strokeColor: '#929D9E',
-              grid: 'straight',
-              opacity: 0.6,
-              rotate: 30
-            },
-            labels: {
-              fontSize: 12,
-              fontWeight: 600,
-              textColor: '#666',
-              textAnchor: 'end',
-            },
-            title: {
-              fontSize: 17,
-              fontWeight: 600,
-              textColor: '#666',
-              textAnchor: 'middle',
-              // rotation
-              // text align or position
-            },
-          },
-          xAxis: {
-            enabled: true,
-            axis: {
-              strokeWidth: 3,
-              strokeColor: '#5F6C6C',
-              strokeOpacity: 1, //???
-              paddingTick: 5,
-            },
-            ticks: {
-              strokeWidth: 1,
-              strokeColor: '#5F6C6C',
-              // ticksize
-            },
-            labels: {
-              fontSize: 15,
-              fontWeight: 400,
-              textColor: '#666',
-              textAnchor: 'middle',
-            },
-            title: {
-              fontSize: 10,
-              fontWeight: 600,
-              textColor: '#666',
-              textAnchor: 'middle',
-              // text align
-            },
-          },
-          legend:{
-              text: {
-              textColor: '#000',
-              fontSize: '12px',
-              fontWeight: 600,
-            },
-          },
-          chart: {
-            backgroundColor: ''
-          }
-        },
-        )
-        .draw()
+      if (!this.editorialDbox) {
+        this.chart.addStyle(LEGACY_DBOX_STYLE);
+      }
+      this.chart.draw();
 
       // Update position for axes only for timeline
       if (this.chartConfig.chart === 'timeline') {
@@ -795,9 +823,14 @@ export default {
         .y(this.chartConfig.yAxis.slug)
         .fill(this.chartConfig.collapseBy.slug)
         .colorLegend(this.legendDisplay.title)
-        .borderRadius(2)
-        .sortBy({ x: 'asc', y: 'desc' })
-        .colors(this.chartConfig.colors.slice(0, 5));
+        .sortBy({ x: 'asc', y: 'desc' });
+      if (this.editorialDbox) {
+        hm.colors(this.chartConfig.colors).labels(this.labelsOn());
+      } else {
+        // dbox 0.1.9: rank classes from the first five colours, rounded
+        // cells, and every value drawn (the load handler hides them).
+        hm.borderRadius(2).colors(this.chartConfig.colors.slice(0, 5));
+      }
     },
     drawSpineplot() {
       const sp = this.chart.layer(spineplot);
@@ -849,6 +882,7 @@ export default {
       } else {
         sctr.fill(this.chartConfig.xAxis.slug);
       }
+      if (this.editorialDbox) sctr.labels(this.labelsOn());
     },
     drawTimeline() {
       const vm = this
@@ -886,6 +920,7 @@ export default {
       tl
         .x(this.chartConfig.xAxis.slug)
         .colors(this.palette.slice(0, this.legendOptions.length).reverse());
+      if (this.editorialDbox) tl.labels(this.timelineLabels());
     },
     drawMap() {
       const vm = this;
@@ -1205,8 +1240,59 @@ export default {
      * share the plot, so colour is never the only way to tell them apart.
      * (A method: groupByOptions is set per draw, not reactive.)
      */
+    /**
+     * Value labels on the marks: the author's setting, nothing else (G17).
+     * With dbox 0.1.9 more than one series still forces them, as before: that
+     * build cannot name lines at their ends.
+     */
     labelsOn() {
-      return Boolean(this.chartConfig.labels) || (this.groupByOptions || []).length > 1;
+      if (!this.editorialDbox) {
+        return Boolean(this.chartConfig.labels) || (this.groupByOptions || []).length > 1;
+      }
+      return Boolean(this.chartConfig.labels);
+    },
+    /**
+     * Whether a published chart shows a legend. One series needs none (the
+     * title names it, G44); up to four lines need none (each is named at its
+     * end). The editor keeps its checkbox legend.
+     */
+    publicLegend() {
+      if (!this.iframe || !this.editorialDbox) return true;
+      const series = (this.groupByOptions || []).length;
+      if (series < 2) return false;
+      if (this.chartConfig.chart === 'timeline' && series <= 4) return false;
+      return true;
+    },
+    /** Line labels: every value when the author asked, else a name at each end. */
+    timelineLabels() {
+      return this.chartConfig.labels ? 'all' : 'last';
+    },
+    /**
+     * Values a linear axis must reach besides the data: where the author put
+     * each text note, reference line and range on it. Lines and scatters fit
+     * their data, and a note placed in the empty space of a zero-based axis
+     * would otherwise fall off the chart. Point notes are left out (a point
+     * marks data, and one off this chart's data belongs to a story step that
+     * shows other data), and so are notes kept off the chart page.
+     * @param {string} key 'x' or 'y'
+     * @returns {number[]}
+     */
+    axisIncludes(key) {
+      const axis = this.chartConfig[key + 'Axis'];
+      if (!axis || axis.type !== 'linear') return [];
+      const values = [];
+      (this.chartConfig.annotations || []).forEach(note => {
+        if (!note || typeof note !== 'object') return;
+        if (note.type === 'point' || note.storyOnly === true) return;
+        if (note.type === 'line') {
+          if (note.axis === key) values.push(note.value);
+        } else if (note.type === 'range') {
+          if (note.axis === key) values.push(note.from, note.to);
+        } else {
+          values.push(note[key]);
+        }
+      });
+      return values.map(Number).filter(v => Number.isFinite(v));
     },
     /**
      * dbox prints bar labels scaled to the axis unit without the unit ("2.1"
@@ -1718,34 +1804,36 @@ export default {
   outline: none;
 }
 
+/* The tooltip: a light card in the page's typeface (dboxjs/core#75). */
 .d3-tip {
-  line-height: 1.2;
-  font-family: 'Avenir', Helvetica, Arial, sans-serif;
-  font-weight: bold;
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.8);
-  color: #fff;
-  border-radius: 2px;
+  line-height: 1.4;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 8px 10px;
+  background: #ffffff;
+  color: #1f1f1d;
+  border: 1px solid rgba(11, 11, 11, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(11, 11, 11, 0.12);
+  max-width: 260px;
+  pointer-events: none;
 }
-/* Creates a small triangle extender for the tooltip */
-.d3-tip:after {
-  box-sizing: border-box;
-  display: inline;
-  font-size: 10px;
-  width: 100%;
-  line-height: 0;
-  color: rgba(0, 0, 0, 0.8);
-  content: "\25BC";
-  position: absolute;
-  text-align: center;
-  top: -5px;
-  bottom: 5px;
+
+/* dbox draws its text, axes and grid from these tokens. */
+.chart-container.dark-themed {
+  --dbox-text: #f0efec;
+  --dbox-text-secondary: #d6d5cf;
+  --dbox-text-muted: #a8a7a0;
+  --dbox-axis: #55554f;
+  --dbox-grid: #34342f;
+  --dbox-surface: #1e1e1e;
 }
-/* Style northward tooltips differently */
-.d3-tip.n:after {
-  margin: 3px 0 0 0;
-  top: 100%;
-  left: 0;
+
+/* A timeline's points stay hidden until hovered or focused. */
+.chart-container .dot:hover,
+.chart-container .dot:focus {
+  opacity: 1;
 }
 
 .chart-container.dark-themed svg text {
