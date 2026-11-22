@@ -140,13 +140,13 @@ describe('vpress-chart-container palette and labels', () => {
     expect(computed.palette.call({ chartConfig: { ...chart1, colors: named } })).toBe(named);
   });
 
-  it('draws value labels only when the author turned them on', () => {
-    // More than one series no longer forces a number onto every mark (G17:
-    // 106 overlapping numbers on a two-line chart). Lines are told apart by
-    // a name at their end instead (timelineLabels), bars by the legend.
-    expect(fakeVm().labelsOn()).toBe(false);
+  it('with dbox 0.1.9, forces direct labels when more than one series shares the plot', () => {
+    // That build cannot name lines at their ends; the restyled dbox can, and
+    // then labels follow the author alone (chart-container-dbox-defaults.spec).
+    expect(fakeVm().labelsOn()).toBe(true);
     expect(fakeVm({ groupByOptions: [] }).labelsOn()).toBe(false);
-    expect(fakeVm({ chartConfig: { ...chart1, labels: true } }).labelsOn()).toBe(true);
+    expect(fakeVm({ groupByOptions: ['Web'] }).labelsOn()).toBe(false);
+    expect(fakeVm({ groupByOptions: [], chartConfig: { ...chart1, labels: true } }).labelsOn()).toBe(true);
   });
 
   it('rewrites grouped-bar labels with their own value and unit', () => {

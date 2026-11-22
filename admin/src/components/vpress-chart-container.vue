@@ -73,6 +73,96 @@ const THEME_BACKGROUND = { light: '#ffffff', dark: '#1e1e1e' };
 // what the colour says, so only categorical palettes are adjusted.
 const SEQUENTIAL_CHARTS = ['heatmap', 'map'];
 
+/**
+ * Whether the dbox build is the restyled one (dboxjs/core#75), which has
+ * legendScrollHint(). With dbox 0.1.9 Vpress keeps today's behaviour in full:
+ * a partial switch (a fitted axis without notes on it, labels off with no
+ * line names) would be worse than either.
+ */
+const DBOX_EDITORIAL = (() => {
+  try {
+    const probe = chart({ size: { width: 0, height: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 } } });
+    return typeof probe.legendScrollHint === 'function';
+  } catch (e) {
+    return false;
+  }
+})();
+
+/**
+ * The style Vpress gave dbox 0.1.9, whose own defaults draw white text (they
+ * were made for a dark background). Only used with that build: the restyled
+ * dbox (dboxjs/core#75) has defaults meant to be kept.
+ */
+const LEGACY_DBOX_STYLE = {
+  yAxis: {
+    enabled: true,
+    axis: {
+      strokeWidth: 3,
+      strokeColor: '#5F6C6C',
+      strokeOpacity: 0,
+      paddingTick: 0,
+    },
+    ticks: {
+      strokeWidth: 1,
+      strokeColor: '#929D9E',
+      grid: 'straight',
+      opacity: 0.6,
+      rotate: 30
+    },
+    labels: {
+      fontSize: 12,
+      fontWeight: 600,
+      textColor: '#666',
+      textAnchor: 'end',
+    },
+    title: {
+      fontSize: 17,
+      fontWeight: 600,
+      textColor: '#666',
+      textAnchor: 'middle',
+      // rotation
+      // text align or position
+    },
+  },
+  xAxis: {
+    enabled: true,
+    axis: {
+      strokeWidth: 3,
+      strokeColor: '#5F6C6C',
+      strokeOpacity: 1, //???
+      paddingTick: 5,
+    },
+    ticks: {
+      strokeWidth: 1,
+      strokeColor: '#5F6C6C',
+      // ticksize
+    },
+    labels: {
+      fontSize: 15,
+      fontWeight: 400,
+      textColor: '#666',
+      textAnchor: 'middle',
+    },
+    title: {
+      fontSize: 10,
+      fontWeight: 600,
+      textColor: '#666',
+      textAnchor: 'middle',
+      // text align
+    },
+  },
+  legend:{
+      text: {
+      textColor: '#000',
+      fontSize: '12px',
+      fontWeight: 600,
+    },
+  },
+  chart: {
+    backgroundColor: ''
+  }
+};
+
 export default {
   name: 'VpressChartContainer',
   emits: ['chart_loaded', 'chart_error'],
@@ -185,6 +275,10 @@ export default {
     this.vizInitValidator()
   },
   computed: {
+    /** The restyled dbox is installed (see DBOX_EDITORIAL). */
+    editorialDbox() {
+      return DBOX_EDITORIAL;
+    },
     chartTitle() {
       return (chartValue, defaultValue) => this.chartConfig[chartValue] !== ''
         ? this.chartConfig[chartValue]
@@ -466,7 +560,11 @@ export default {
       } else {
         // Bars start at zero because their length is the value. Lines and
         // scatters fit their data, so a range from 48 to 65 fills the chart
-        // instead of its top quarter (G20).
+        // instead of its top quarter (G20); that needs the restyled dbox,
+        // which also keeps the author's notes on the axis.
+        if (!this.editorialDbox) {
+          return ['scatter', 'bars', 'timeline'].includes(this.chartConfig.chart) && axis.type === 'linear';
+        }
         return this.chartConfig.chart === 'bars' && axis.type === 'linear';
       }
     },
@@ -636,8 +734,8 @@ export default {
         this.chart.legend(vm.legendOptions);
         this.chart.legendTitle(vm.legendDisplay.title);
         // Checkboxes filter series while authoring; a published chart gets
-        // dbox's plain key.
-        if (!this.iframe) {
+        // the restyled dbox's plain key.
+        if (!this.iframe || !this.editorialDbox) {
           this.chart.legendType('checkbox');
         }
       }
@@ -669,8 +767,10 @@ export default {
           break;
       }
 
-      this.chart
-        .draw()
+      if (!this.editorialDbox) {
+        this.chart.addStyle(LEGACY_DBOX_STYLE);
+      }
+      this.chart.draw();
 
       // Update position for axes only for timeline
       if (this.chartConfig.chart === 'timeline') {
@@ -723,11 +823,14 @@ export default {
         .y(this.chartConfig.yAxis.slug)
         .fill(this.chartConfig.collapseBy.slug)
         .colorLegend(this.legendDisplay.title)
-        .sortBy({ x: 'asc', y: 'desc' })
-        .colors(this.chartConfig.colors);
-      // dbox 0.1.9 has no labels(); it draws every cell's value and the
-      // load handler hides them unless labelsOn().
-      if (typeof hm.labels === 'function') hm.labels(this.labelsOn());
+        .sortBy({ x: 'asc', y: 'desc' });
+      if (this.editorialDbox) {
+        hm.colors(this.chartConfig.colors).labels(this.labelsOn());
+      } else {
+        // dbox 0.1.9: rank classes from the first five colours, rounded
+        // cells, and every value drawn (the load handler hides them).
+        hm.borderRadius(2).colors(this.chartConfig.colors.slice(0, 5));
+      }
     },
     drawSpineplot() {
       const sp = this.chart.layer(spineplot);
@@ -779,7 +882,7 @@ export default {
       } else {
         sctr.fill(this.chartConfig.xAxis.slug);
       }
-      if (typeof sctr.labels === 'function') sctr.labels(this.labelsOn());
+      if (this.editorialDbox) sctr.labels(this.labelsOn());
     },
     drawTimeline() {
       const vm = this
@@ -817,7 +920,7 @@ export default {
       tl
         .x(this.chartConfig.xAxis.slug)
         .colors(this.palette.slice(0, this.legendOptions.length).reverse());
-      if (typeof tl.labels === 'function') tl.labels(this.timelineLabels());
+      if (this.editorialDbox) tl.labels(this.timelineLabels());
     },
     drawMap() {
       const vm = this;
@@ -1137,8 +1240,15 @@ export default {
      * share the plot, so colour is never the only way to tell them apart.
      * (A method: groupByOptions is set per draw, not reactive.)
      */
-    /** Value labels on the marks: the author's setting, nothing else (G17). */
+    /**
+     * Value labels on the marks: the author's setting, nothing else (G17).
+     * With dbox 0.1.9 more than one series still forces them, as before: that
+     * build cannot name lines at their ends.
+     */
     labelsOn() {
+      if (!this.editorialDbox) {
+        return Boolean(this.chartConfig.labels) || (this.groupByOptions || []).length > 1;
+      }
       return Boolean(this.chartConfig.labels);
     },
     /**
@@ -1147,7 +1257,7 @@ export default {
      * end). The editor keeps its checkbox legend.
      */
     publicLegend() {
-      if (!this.iframe) return true;
+      if (!this.iframe || !this.editorialDbox) return true;
       const series = (this.groupByOptions || []).length;
       if (series < 2) return false;
       if (this.chartConfig.chart === 'timeline' && series <= 4) return false;

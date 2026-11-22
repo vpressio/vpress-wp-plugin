@@ -22,6 +22,7 @@ function fakeVm(overrides = {}) {
     chartConfig: base,
     groupByOptions: ['Senate', 'House'],
     iframe: true,
+    editorialDbox: true,
     data: [{ age: 48.4 }, { age: 65.3 }],
     ...overrides
   };
@@ -30,6 +31,15 @@ function fakeVm(overrides = {}) {
   });
   return vm;
 }
+
+describe('with dbox 0.1.9', () => {
+  it('keeps today\'s labels, legend and zero-based axes, which that build needs', () => {
+    const vm = fakeVm({ editorialDbox: false });
+    expect(vm.labelsOn()).toBe(true);
+    expect(vm.publicLegend()).toBe(true);
+    expect(vm.currentMinZero(base.yAxis)).toBe(true);
+  });
+});
 
 describe('the legend on a published chart', () => {
   it('is left out for a single series: the title already names it', () => {
@@ -49,6 +59,13 @@ describe('the legend on a published chart', () => {
 
   it('keeps its checkboxes in the editor, where they filter series while authoring', () => {
     expect(fakeVm({ iframe: false }).publicLegend()).toBe(true);
+  });
+});
+
+describe('value labels', () => {
+  it('follow the author alone: more than one series no longer forces them (G17)', () => {
+    expect(fakeVm().labelsOn()).toBe(false);
+    expect(fakeVm({ chartConfig: { ...base, labels: true } }).labelsOn()).toBe(true);
   });
 });
 
