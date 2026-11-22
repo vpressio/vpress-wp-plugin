@@ -74,6 +74,11 @@ describe('line labels', () => {
     expect(fakeVm().timelineLabels()).toBe('last');
     expect(fakeVm({ chartConfig: { ...base, labels: true } }).timelineLabels()).toBe('all');
   });
+
+  it('give way to the checkbox legend in the editor, where both would share the right margin', () => {
+    expect(fakeVm({ iframe: false }).timelineLabels()).toBe('none');
+    expect(fakeVm({ iframe: false, chartConfig: { ...base, labels: true } }).timelineLabels()).toBe('all');
+  });
 });
 
 describe('value axes', () => {

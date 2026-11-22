@@ -1273,9 +1273,14 @@ export default {
       if (this.chartConfig.chart === 'timeline' && series <= 4) return false;
       return true;
     },
-    /** Line labels: every value when the author asked, else a name at each end. */
+    /**
+     * Line labels: every value when the author asked, else a name at each end.
+     * In the editor the checkbox legend names the lines and takes the same
+     * right margin, so the end names appear on the published chart only.
+     */
     timelineLabels() {
-      return this.chartConfig.labels ? 'all' : 'last';
+      if (this.chartConfig.labels) return 'all';
+      return this.iframe ? 'last' : 'none';
     },
     /**
      * Values a linear axis must reach besides the data: where the author put
