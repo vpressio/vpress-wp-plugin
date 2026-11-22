@@ -161,4 +161,30 @@ describe('vpress-chart-container palette and labels', () => {
     fakeVm().labelBars(svg);
     expect([...group.querySelectorAll('.dbox-label')].map((t) => t.textContent)).toEqual(['510K', '680K']);
   });
+
+  it('rewrites stacked-segment labels from their own segment, however many dbox drew', () => {
+    // The restyled dbox labels any segment its value fits in and gives each
+    // label that segment's data ([y0, y1]); matching labels to segments by
+    // count, as for dbox 0.1.9, would skip them.
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    const division = document.createElementNS(NS, 'g');
+    division.setAttribute('class', 'division');
+    division.setAttribute('fill', '#2a78d6');
+    svg.appendChild(division);
+    [[0, 1200000], [1200000, 1210000], [1210000, 3300000]].forEach((seg) => {
+      const rect = document.createElementNS(NS, 'rect');
+      rect.__data__ = seg;
+      division.appendChild(rect);
+    });
+    [[0, 1200000], [1210000, 3300000]].forEach((seg) => {
+      const text = document.createElementNS(NS, 'text');
+      text.setAttribute('class', 'dbox-label');
+      text.textContent = String(seg[1] - seg[0]);
+      text.__data__ = seg;
+      division.appendChild(text);
+    });
+    fakeVm().labelBars(svg);
+    expect([...division.querySelectorAll('.dbox-label')].map((t) => t.textContent)).toEqual(['1.2M', '2.1M']);
+  });
 });

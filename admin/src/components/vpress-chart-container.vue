@@ -519,7 +519,6 @@ export default {
           active: true
         };
       });
-      //eslint-disable-next-line
       const maxFirstWord = max(this.xAxisValues, o => (o ? o.length * 8 : 0));
       const bandWidth = ((this.width - 250) / this.xAxisValues.length) * 0.8;
 
@@ -1354,14 +1353,25 @@ export default {
           (d) => (d && d.value !== undefined && d.value !== null ? Number(d.value) : null)
         );
       });
-      // Stacked bars: dbox labels only segments taller than 35px.
+      // Stacked bars.
+      const segmentValue = (d) => (Array.isArray(d) ? Number(d[1]) - Number(d[0]) : null);
       svg.querySelectorAll('.division').forEach((division) => {
         const labels = Array.from(division.querySelectorAll('.dbox-label'));
         if (!labels.length) return;
+        // The restyled dbox gives each label its segment's data and picks its
+        // ink: relabel each from its own segment.
+        if (labels.every((label) => Array.isArray(label.__data__))) {
+          labels.forEach((label) => {
+            const value = segmentValue(label.__data__);
+            if (value !== null && Number.isFinite(value)) label.textContent = text(value);
+          });
+          return;
+        }
+        // dbox 0.1.9 labels only segments taller than 35 px, in order.
         const bars = Array.from(division.querySelectorAll('rect')).filter(
           (rect) => typeof rect.getBBox === 'function' && rect.getBBox().height > 35
         );
-        relabel(bars, labels, (d) => (Array.isArray(d) ? Number(d[1]) - Number(d[0]) : null));
+        relabel(bars, labels, segmentValue);
         const fill = division.getAttribute('fill');
         if (fill && /^#[0-9a-f]{3,6}$/i.test(fill)) {
           labels.forEach((label) => label.style.setProperty('fill', textColorFor(fill)));
